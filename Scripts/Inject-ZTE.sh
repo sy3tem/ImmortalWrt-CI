@@ -27,23 +27,45 @@ if [ ! -d "./target/linux/zte" ]; then
 	exit 1
 fi
 
-# ---- 1) 补丁集 ----
+# ---- 1) 补丁集 ------------------------------------------------------------
+# 两层：
+#   target-patch/zwrt/*.patch                 所有 ZTE 设备共用（CI 基线：默认主题）
+#   target-patch/zwrt/<device>/*.patch        只在配置名带 <device> 时打（设备移植）
+# 设备移植补丁动的是 DTS / PCIe 驱动 / 设备包，HX5 用不到也绝不能打上去。
 shopt -s nullglob
-patches=("$TPL"/*.patch)
-if [ "${#patches[@]}" -eq 0 ]; then
-	echo "[1] target-patch/zwrt 里没有补丁，跳过"
-else
-	for p in "${patches[@]}"; do
-		name="$(basename "$p")"
-		if git apply --whitespace=nowarn "$p" 2>/dev/null; then
-			echo "[1] applied $name"
-		elif git apply --3way --whitespace=nowarn "$p" 2>/dev/null; then
-			echo "[1] applied $name (3-way)"
-		else
-			echo "::warning::补丁 $name 打不上（上游文件可能已改），改用文件级兜底"
-		fi
-	done
-fi
+CFG_LC="${WRT_CONFIG,,}"
+
+apply_patch() {
+	local p="$1" name
+	name="$(basename "$p")"
+	if git apply --whitespace=nowarn "$p" 2>/dev/null; then
+		echo "[1] applied $name"
+	elif git apply --3way --whitespace=nowarn "$p" 2>/dev/null; then
+		echo "[1] applied $name (3-way)"
+	else
+		echo "::warning::补丁 $name 打不上（上游文件可能已改）：$p"
+		return 1
+	fi
+	return 0
+}
+
+for p in "$TPL"/*.patch; do
+	apply_patch "$p" || true
+done
+
+for d in "$TPL"/*/; do
+	[ -d "$d" ] || continue
+	dname="$(basename "$d")"
+	case "$CFG_LC" in
+	*"$dname"*)
+		echo "[1] 设备补丁目录 $dname -> 打 $WRT_CONFIG"
+		for p in "$d"*.patch; do apply_patch "$p" || true; done
+		;;
+	*)
+		echo "[1] 跳过设备补丁 $dname（$WRT_CONFIG 不匹配）"
+		;;
+	esac
+done
 
 # ---- 2) 兜底 + 校验：首启默认主题 = argon ----
 mkdir -p "$ZTE_UD"
@@ -67,16 +89,24 @@ else
 	echo "::warning::上游 99-zx279133-theme 不见了（改了名？），确认 argon 首启默认是否还有效"
 fi
 
-# ---- 4) ZTE 栈落点自检：设备 profile 和 PON/NPU 包必须在这棵树里 ----
+# ---- 4) ZTE 栈落点自检：对应 profile 必须在这棵树里 ----
 for f in "./target/linux/zte/image/pon-onus.mk" \
 	"./target/linux/zte/zx279133/target.mk" \
 	"./target/linux/zte/image/Config.in"; do
 	[ -f "$f" ] || echo "::warning::没找到 $f —— ZWRT 目录结构和上游对不上了"
 done
-if grep -q 'Device/cmdc_hx5-9salite' ./target/linux/zte/image/pon-onus.mk 2>/dev/null; then
-	echo "[4] 设备 profile cmdc_hx5-9salite 在位"
+
+case "$CFG_LC" in
+*hx5*)      DEV_PROFILE="Device/cmdc_hx5-9salite" ;;
+*g7615v2*)  DEV_PROFILE="Device/zte_g7615v2" ;;
+*)          DEV_PROFILE="" ;;
+esac
+if [ -z "$DEV_PROFILE" ]; then
+	echo "::warning::不认识 $WRT_CONFIG 对应哪个 Device/<profile>，跳过 profile 自检"
+elif grep -q "$DEV_PROFILE" ./target/linux/zte/image/pon-onus.mk 2>/dev/null; then
+	echo "[4] 设备 profile ${DEV_PROFILE#Device/} 在位"
 else
-	echo "::error::上游 pon-onus.mk 里没有 cmdc_hx5-9salite —— 这台设备不在当前 ZWRT 分支"
+	echo "::error::pon-onus.mk 里没有 $DEV_PROFILE —— 设备支持补丁没打上，或者上游删了这个 profile"
 	exit 1
 fi
 

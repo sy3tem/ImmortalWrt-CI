@@ -1,0 +1,3616 @@
+From b818f26ee5d8f8ea4eb63a4abd40db3886067bad Mon Sep 17 00:00:00 2001
+From: ZWRT port <port@localhost>
+Date: Tue, 1 Dec 2026 17:54:47 +0800
+Subject: [PATCH] zte: add ZTE ZXHN G7615V2 support (EPON, non-destructive
+ standby slot)
+
+Hardware verified on a live unit over Telnet (root@192.168.1.1):
+ - ZX279133 (2x Cortex-A53), 512 MiB DDR3, 256 MiB SPI-NAND
+   (2 KiB page / 128 B OOB / 128 KiB PEB, BCH8 per 512 B)
+ - 4x 1GbE on the internal GE PHYs at MDIO0 10..13 (SMAC0..3)
+ - RTL8226B 2.5G on XMAC0; the PHY never answers (needs its OEM
+   reset/power line), so lan5 stays down
+ - GN28L96 1G EPON BOSA: the OEM firmware loads epondrv (not gpondrv)
+   and keeps bob_GN28L96_epon.bin, so /etc/config/pon defaults to epon
+ - MT7906/MT790A (MT7916 combo) on two PCIe root complexes
+ - FTTR mini-OLT downstream port, no upstream driver
+
+Flash layout is deliberately non-destructive.  The OEM has no blank slot:
+kernel1 (0x1700000) is the running system and kernel2 (0x4700000) is its
+standby image.  Unlike the G7615AV5 profile, this port keeps the running OEM
+system, U-Boot, the "wlan" calibration and the OEM framework read-only and
+installs ZWRT into the standby 48 MiB window:
+16 MiB FIT at 0x4700000 + 32 MiB shared UBI at 0x5700000.
+
+Booting goes through an added U-Boot environment chain
+(tools/g7615v2/g7615v2_mk_env.py) that always falls through to the OEM
+"zxboot", never by replacing the OEM kernel.  zwrt-boot-{zwrt,stock} switch
+between the two and zwrt-boot-confirm re-arms the first attempt once
+userspace is healthy.
+
+tools/g7615v2/zmt.c is a static aarch64 helper for the OEM BusyBox (no
+flash_erase/nandwrite, and /bin/nand refuses with "issafemode").
+
+Wi-Fi is NOT enabled in this image: the ZX279133 PCIe host driver (ported
+from the G100S branch) hangs the board during probe.  The driver, both DT
+root complexes, the mt76 packaging, the backports 6.18 -> 7.3 compat patch
+and the extracted MT7916 calibration are all present but disabled
+(CONFIG_PCIE_ZX279133=n, &pcie0/&pcie1 disabled).  See
+docs/VERIFY_G7615V2.md section 11 for the evidence gathered before stopping
+(gate values, spimode straps, link state) and the suggested next steps.
+---
+ README.md                                     |  15 +-
+ docs/INSTALL_G7615V2_ZH.md                    | 354 +++++++
+ docs/VERIFY_G7615V2.md                        | 243 +++++
+ include/package-pack.mk                       |   1 +
+ package/kernel/linux/modules/crypto.mk        |   0
+ package/kernel/mac80211/Makefile              |   2 +-
+ .../999-backports-kernel-7.3-compat.patch     |  60 ++
+ package/kernel/mt76/Makefile                  |   3 +
+ .../boot/dts/zte/zx279133-zte-g7615v2.dts     | 361 +++++++
+ .../arch/arm64/boot/dts/zte/zx279133.dtsi     |  69 ++
+ .../drivers/pci/controller/pcie-zx279133.c    | 955 ++++++++++++++++++
+ target/linux/zte/image/pon-onus.mk            |  28 +
+ .../235-pci-zx279133-kconfig.patch            |  34 +
+ ...t-permit-ieee80211-ptr-for-backports.patch |  37 +
+ .../base-files/etc/init.d/zwrt-boot-confirm   |  37 +
+ .../etc/uci-defaults/96-g7615v2-defaults      |  25 +
+ .../lib/firmware/mediatek/mt7916_eeprom.bin   | Bin 0 -> 4096 bytes
+ .../base-files/usr/sbin/zwrt-boot-stock       |  30 +
+ .../base-files/usr/sbin/zwrt-boot-zwrt        |  79 ++
+ .../base-files/usr/sbin/zwrt-env-init-cfg     |  31 +
+ target/linux/zte/zx279133/config-7.3          |   8 +-
+ tools/g7615v2/g7615v2_mk_env.py               | 189 ++++
+ tools/g7615v2/zmm.c                           |  83 ++
+ tools/g7615v2/zmt.c                           | 346 +++++++
+ tools/g7615v2/zxpcidbg/Makefile               |   1 +
+ tools/g7615v2/zxpcidbg/zxpcidbg.c             | 273 +++++
+ 26 files changed, 3253 insertions(+), 11 deletions(-)
+ create mode 100755 docs/INSTALL_G7615V2_ZH.md
+ create mode 100755 docs/VERIFY_G7615V2.md
+ mode change 100644 => 100755 include/package-pack.mk
+ mode change 100644 => 100755 package/kernel/linux/modules/crypto.mk
+ mode change 100644 => 100755 package/kernel/mac80211/Makefile
+ create mode 100755 package/kernel/mac80211/patches/subsys/999-backports-kernel-7.3-compat.patch
+ mode change 100644 => 100755 package/kernel/mt76/Makefile
+ create mode 100755 target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
+ mode change 100644 => 100755 target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133.dtsi
+ create mode 100755 target/linux/zte/files/drivers/pci/controller/pcie-zx279133.c
+ mode change 100644 => 100755 target/linux/zte/image/pon-onus.mk
+ create mode 100755 target/linux/zte/patches-7.3/235-pci-zx279133-kconfig.patch
+ create mode 100755 target/linux/zte/patches-7.3/236-net-permit-ieee80211-ptr-for-backports.patch
+ create mode 100755 target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm
+ create mode 100755 target/linux/zte/zx279133/base-files/etc/uci-defaults/96-g7615v2-defaults
+ create mode 100755 target/linux/zte/zx279133/base-files/lib/firmware/mediatek/mt7916_eeprom.bin
+ create mode 100755 target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock
+ create mode 100755 target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt
+ create mode 100755 target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg
+ mode change 100644 => 100755 target/linux/zte/zx279133/config-7.3
+ create mode 100755 tools/g7615v2/g7615v2_mk_env.py
+ create mode 100755 tools/g7615v2/zmm.c
+ create mode 100755 tools/g7615v2/zmt.c
+ create mode 100755 tools/g7615v2/zxpcidbg/Makefile
+ create mode 100755 tools/g7615v2/zxpcidbg/zxpcidbg.c
+
+diff --git a/README.md b/README.md
+index 670e92c..34ecdc9 100644
+--- a/README.md
++++ b/README.md
+@@ -30,6 +30,7 @@
+ | **ZTE ZXHN F7005MV3** | `zte_f7005mv3` | ZX279133 (双核 A53)<br>512 MiB | 10G XG-PON/GPON/EPON 光口（`GN28L96`/`GN28L97` 校准）+ 1× 2.5G (`RTL8221B`) + 3× 1G | 256 MiB SPI-NAND：`16 MiB` `kernel` + `233 MiB` 共享动态 UBI | `squashfs-sysupgrade.bin`<br>`initramfs.itb` |
+ | **ZTE ZXHN G7615**<br>*(兼容 CU / CT)* | `zte_g7615` | ZX279132 (四核 A53)<br>512 MiB | 10G XG-PON/GPON/10G-EPON 光口 + 1× 2.5G (`RTL8221B`) + 3× 1G + USB | SPI-NAND：`8 MiB` `kernel` + 共享动态 UBI（64-bit FIT `conf@132SG`） | `squashfs-sysupgrade.bin`<br>`initramfs.itb` |
+ | **ZTE ZXHN G7615AV5**<br>*(vid=104，FTTR 主网关)* | `zte_g7615av5` | ZX279133 (双核 A53)<br>512 MiB | 上行 Combo PON 光口（`GN28L95` BOSA，默认 XG-PON，可切 GPON）+ 1× 2.5G (`RTL8226B`/8221B 类 @ MDIO0 PHY1) + 3× 1G（下行 FTTR mini-OLT 与 MT7916 Wi-Fi 暂未适配） | 256 MiB SPI-NAND：`16 MiB` `kernel`（`@ 0x1700000`）+ `217 MiB` 共享动态 UBI（前 23 MiB 原厂分区只读保留） | `squashfs-sysupgrade.bin`<br>`initramfs.itb` |
++| **ZTE ZXHN G7615V2**<br>*(GPON/EPON，FTTR 主网关)* | `zte_g7615v2` | ZX279133 (双核 A53)<br>512 MiB | 上行 GPON/EPON 光口（`GN28L96` 1G BOSA，默认 GPON，可切 EPON）+ 1× 2.5G (`RTL8226B` @ MDIO0 PHY1) + 3× 1G（MT7916 Wi-Fi 与下行 FTTR mini-OLT 暂未适配） | 256 MiB SPI-NAND：`16 MiB` `kernel` + `32 MiB` 共享动态 UBI，**占用原厂备用槽 0x4700000，原厂运行系统 0x1700000 只读保留** | `squashfs-sysupgrade.bin`<br>`initramfs.itb` |
+ 
+ ---
+ 
+@@ -41,14 +42,14 @@
+ 
+ | 类别 | 软件包 / 插件 | 适用机型 | 说明 |
+ | :--- | :--- | :--- | :--- |
+-| **NPU 核心驱动** | `kmod-zte-npu`、`kmod-zte-fnoffload`、`kmod-npu-tun` | 全部 6 机型 | NPU 硬件转发、flowtable 卸载与 XDP 加速 TUN 驱动（替代 `kmod-tun`） |
++| **NPU 核心驱动** | `kmod-zte-npu`、`kmod-zte-fnoffload`、`kmod-npu-tun` | 全部 7 机型 | NPU 硬件转发、flowtable 卸载与 XDP 加速 TUN 驱动（替代 `kmod-tun`） |
+ | **板级网络驱动** | `kmod-zte-rtl8372n` | SR1010 / SR1010 Max | RTL8372N DSA 交换机与 10G Conduit 驱动 |
+-| **板级光口驱动** | `kmod-zte-direct-ge`、`kmod-zte-npu-pon` | SG350H / F7005MV3 / G7615 / G7615AV5 | 直连千兆口与原生 PON 光口驱动 |
+-| **核心控制与加密** | `zte-core`、`zx-sec-ctl`、`libopenssl-devcrypto`、`kmod-tls` | 全部 6 机型 | C11 多合一控制工具（`/dev/zx279133-ctl` 二进制 `ioctl`）、BTTL SEC/kTLS 硬件加速 |
+-| **NPU SQM / DPI** | `npu-qos`、`sqm-npu-policy`、`luci-app-zte-sqm` | 全部 6 机型 | NPU Smart SQM v5、ZOAF v2 应用识别/限速/配额、客户端行为统计与 `autorate` |
+-| **原生 PON 管理** | `zte-pon-tools`、`luci-app-zte-pon` | SG350H / F7005MV3 / G7615 / G7615AV5 | PON O1–O5 状态、光功率 DDM、BOSA 校准、OMCI、SN/MAC 修改与脱敏诊断导出 |
++| **板级光口驱动** | `kmod-zte-direct-ge`、`kmod-zte-npu-pon` | SG350H / F7005MV3 / G7615 / G7615AV5 / G7615V2 | 直连千兆口与原生 PON 光口驱动 |
++| **核心控制与加密** | `zte-core`、`zx-sec-ctl`、`libopenssl-devcrypto`、`kmod-tls` | 全部 7 机型 | C11 多合一控制工具（`/dev/zx279133-ctl` 二进制 `ioctl`）、BTTL SEC/kTLS 硬件加速 |
++| **NPU SQM / DPI** | `npu-qos`、`sqm-npu-policy`、`luci-app-zte-sqm` | 全部 7 机型 | NPU Smart SQM v5、ZOAF v2 应用识别/限速/配额、客户端行为统计与 `autorate` |
++| **原生 PON 管理** | `zte-pon-tools`、`luci-app-zte-pon` | SG350H / F7005MV3 / G7615 / G7615AV5 / G7615V2 | PON O1–O5 状态、光功率 DDM、BOSA 校准、OMCI、SN/MAC 修改与脱敏诊断导出 |
+ | **双槽切换管理** | `zte-fwslot`、`zte-sr1010-shared-overlay`、`luci-app-zte-fwslot` | SR1010（双槽） | SR1010 原厂/ImmortalWrt 双槽切换与 `Plugin/.owrt` 共享叠加层（`SR1010 Max` 仅保留 `zte-fwslot`） |
+-| **基础 LuCI 与系统** | `luci-base`、`luci-mod-admin-full`、`luci-app-firewall`、`luci-theme-design`、`luci-theme-bootstrap`、`luci-app-cpufreq`、`autocore`、`firewall4` | 全部 6 机型 | 完整 LuCI Web 管理（默认 Design 主题与中文界面）、防火墙、CPU 调频与硬件流表状态 |
++| **基础 LuCI 与系统** | `luci-base`、`luci-mod-admin-full`、`luci-app-firewall`、`luci-theme-design`、`luci-theme-bootstrap`、`luci-app-cpufreq`、`autocore`、`firewall4` | 全部 7 机型 | 完整 LuCI Web 管理（默认 Design 主题与中文界面）、防火墙、CPU 调频与硬件流表状态 |
+ 
+ ### 2. 仓库内置可选插件（`make menuconfig` 按需勾选）
+ 
+@@ -98,7 +99,7 @@ sudo apt install -y ack antlr3 asciidoc autoconf automake autopoint binutils bis
+ make menuconfig
+ # Target System -> ZTE SoCs
+ # Subtarget     -> ZX279133 based boards
+-# Target Profile -> 选择 SR1010 / SR1010 Max / SG350H / F7005MV3 / G7615 / G7615AV5
++# Target Profile -> 选择 SR1010 / SR1010 Max / SG350H / F7005MV3 / G7615 / G7615AV5 / G7615V2
+ # （可选）Target Images -> ramdisk 以同时生成 initramfs / initramfs-factory.bin
+ 
+ make download -j$(nproc)
+diff --git a/docs/INSTALL_G7615V2_ZH.md b/docs/INSTALL_G7615V2_ZH.md
+new file mode 100755
+index 0000000..aadbe0a
+--- /dev/null
++++ b/docs/INSTALL_G7615V2_ZH.md
+@@ -0,0 +1,354 @@
++# 中兴 ZXHN G7615V2（ZX279133）ZWRT 适配与免变砖刷机指南
++
++本文件对应 `target/linux/zte` 中新增的 **ZTE ZXHN G7615V2** 机型（`Device/zte_g7615v2`），
++适用硬件：**ZX279133 双核 A53 + 512 MiB DDR3 + 256 MiB SPI-NAND + RTL8226B 2.5G + 3× 千兆 + GN28L96 GPON/EPON 光口 + MT7916 Wi-Fi 6**。
++
++> 本方案采用与原厂系统**共存**的落盘方式：ZWRT 只占用原厂系统**备用（Standby）槽**，
++> 运行中的原厂系统、U-Boot、出厂校准分区**全部保持原样**，`zxboot` 始终是一个可用的回退目标。
++
++---
++
++## 1. 已核验的硬件事实（实测自本机 Telnet）
++
++| 项目 | 实测值 | 来源 |
++| --- | --- | --- |
++| SoC | ZTE ZXIC ZX279133（2× Cortex-A53，part 0xd03 rev 4，133s 安全启动） | `cat /proc/cpuinfo`（`Hardware: ZTE ZX279133`） |
++| 内存 | 512 MiB DDR3，Linux 可见 382 MiB | `/proc/cmdline` `mem=512M`；`free -m` |
++| 内核 | 5.4.196 #6 SMP aarch64（OEM V3.0.0P1N36，2025-11-14） | `uname -a`、`/proc/csp/softVersion` |
++| 闪存 | 256 MiB SPI-NAND，**2 KiB 页 / 128 B OOB / 128 KiB 擦除块**，ECC 8bit/512B | `/sys/class/mtd/mtd0/{writesize,oobsize,erasesize,ecc_strength}` |
++| 控制器 | SPI-NAND 走 SFC（`0x10d0f000`）；并行 NAND（Denali）未启用 | OEM 实时设备树 `/proc/device-tree` |
++| 2.5G 口 | RTL8226B（C45）@ **MDIO0 PHY1** → XMAC0 / UNI SerDes 2500Base-X | `lsmod`（`rlt8226b`）、OEM 设备树 `mdio_sel=0` |
++| 千兆口 | 3× 内部 GE PHY（**0xb / 0xc / 0xd** @ MDIO0）→ SMAC1..3 | `lsmod`（`zx279051`）、OEM pinctrl |
++| 光口 | **GN28L96** GPON/EPON 1G BOSA（非 G7615AV5 的 XG-PON Combo） | `/tagparam/bob_GN28L96_{gpon,epon}.bin`、`/kmodule/GN28L96.ko` |
++| PON 状态 | 当前 `losstate=1`（无光纤）、`upmode=16`；OEM 驱动 `zte_xeaspon` | `/proc/ponmac/losstate`、`/proc/pon/upmode`、`lsmod` |
++| Wi-Fi | **MT7916 ×2**，分别挂在两个 PCIe 根复合体上 | `lspci`/`/sys/bus/pci`：`0000:01:00.0`（Gen2 @0x15200000）、`0001:01:00.0`（Gen1 @0x15202000） |
++| Wi-Fi 校准 | `wlan` 分区内 `/wlan/caldata`（640 KiB），出厂 MAC/功率校准 | 分区 `mtd4` |
++| FTTR | 下行 `mini-olt` 网口存在（FTTR 主网关） | `ip link` / `/proc/net/dev` |
++| 语音 | `dsp_dev`、`voip_codec`、TDM@`0x14f07000` | `lsmod`、OEM 设备树 |
++| CPU 频率 | 500 / 688 / 900 / 1000 MHz | `/sys/.../scaling_available_frequencies` |
++
++### 原厂闪存布局（`/proc/mtd` + U-Boot `mtdparts` 实测）
++
++```
++0x0000000 3 MiB    u-boot            (环境变量块在 +0x280000，128 KiB)
++0x0300000 2 MiB    others
++0x0500000 2 MiB    parameter tags
++0x0700000 2 MiB    wlan              <- MT7916 出厂校准，务必保留
++0x0900000 8 MiB    usercfg
++0x1100000 6 MiB    dbus
++0x1700000 48 MiB   kernel1           <- 运行中的原厂系统（kernel 0x5c0000 + JFFS2 rootfs1）
++0x4700000 48 MiB   kernel2           <- 原厂**备用**镜像（本方案征用）
++0x7700000 16 MiB   framework
++0x8700000 16 MiB   framework1
++0x9700000 104 MiB  plugin_data
++0xFF00000 1 MiB    NAND BBT 尾部
++```
++
++U-Boot 关键变量（实测）：`bootcmd=zxboot`、`bootdelay=1`、
++`versioninfo=U-Boot V3.0.0P1N9 ... 0x1700000 0x00 0x83 0x83 0x5c0000`（即原厂内核起点 `0x1700000`、内核长度 `0x5c0000`）。
++
++---
++
++## 2. 为什么“不用备用槽也能刷”在本机行不通
++
++G7615V2 **没有空白槽**：`kernel1` 是运行中的原厂系统，`kernel2` 是原厂的备用镜像。
++因此本适配的做法是：
++
++- ZWRT 的 FIT 写入**备用槽** `0x4700000`（16 MiB），
++- 紧随其后 `0x5700000` 起 32 MiB 作为共享 `linux,ubi`（`ubi0:rootfs` + `ubi0:rootfs_data`），
++- `0x1700000`（原厂运行系统）、`wlan`、`framework`、`plugin_data` **一律只读不动**。
++
++ZWRT 的启动由**追加的 U-Boot 环境链**完成，而不是替换原厂内核：
++
++```
++bootcmd   = run zwrt_arm1; zxboot
++zwrt_arm1 = run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot
++zwrt_arm2 = run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot
++zwrt_try1 = setenv bootcmd run zwrt_arm2
++zwrt_try2 = setenv bootcmd zxboot
++zwrt_save = saveenv
++zwrt_load = nand read 0x88000000 0x4700000 0x1000000
++zwrt_boot = bootm 0x88000000#config-1
++```
++
++自愈逻辑：
++
++1. 第一次启动：执行 `zwrt_arm1`，先把 `bootcmd` 改成 `run zwrt_arm2` 并落盘，然后加载并 `bootm` ZWRT；
++   任何一步失败（`nand read`/`bootm` 出错）都会继续执行 `; zxboot` → **进原厂系统**。
++2. ZWRT 若进入用户态，`/etc/init.d/zwrt-boot-confirm` 会把 `bootcmd` 复位成 `run zwrt_arm1; zxboot`。
++3. ZWRT 若连续两次起不来（例如 UBI 损坏），第二次启动会先把 `bootcmd` 改成 `zxboot` 并落盘，
++   之后再试一次 ZWRT，失败即永久回到原厂系统。
++
++> U-Boot 镜像里还编入了默认环境（`bootcmd=zxboot`）。因此即使环境块被写坏，
++> U-Boot 会退回默认环境并照常启动原厂系统——环境块本身也是可恢复的。
++
++---
++
++## 3. 第 0 步：备份（必做）
++
++在原厂系统（`telnet 192.168.1.1`，`root/Zte521`）里执行。先确认分区表与本文一致：
++
++```sh
++cat /proc/mtd
++cat /sys/class/mtd/mtd0/writesize /sys/class/mtd/mtd0/oobsize /sys/class/mtd/mtd0/erasesize
++```
++
++### 3.1 准备原厂系统可用的刷写工具 `zmt`
++
++原厂 BusyBox **没有** `flash_erase` / `nandwrite` / `nanddump`，自带的 `/bin/nand` 工具会以
++`issafemode` 为由拒绝擦写（实测：`kerase` 静默失败）。为此本仓库提供一个静态 aarch64 小工具
++[`tools/g7615v2/zmt.c`](../tools/g7615v2/zmt.c)，直接走 MTD ioctl（`MEMGETINFO` / `MEMERASE` / 页对齐 `write`）：
++
++```bash
++# 在 PC 上交叉编译（Ubuntu: sudo apt install gcc-aarch64-linux-gnu）
++aarch64-linux-gnu-gcc -static -O2 tools/g7615v2/zmt.c -o zmt
++```
++
++把它和备份脚本一起推到原厂系统：
++
++```sh
++cd /tmp
++wget -O zmt http://<PC-IP>:8000/zmt && chmod +x zmt
++./zmt info /dev/mtd10        # 自检：应打印 erasesize=0x20000 writesize=0x800 oobsize=0x80
++```
++
++> `zmt` 已在实机上验证：`erase` 后整块变为 `0xFF`，`write` 128 KiB 后 `cmp` 逐字节一致
++> （`CMP_OK`）。这是本方案唯一的写入通道，**不要**使用 `/bin/nand`。
++
++### 3.2 备份 U-Boot 环境与出厂分区
++
++```sh
++cd /tmp
++./zmt read /dev/mtd1  0x280000 0x20000   env_stock.bin        # U-Boot 环境块
++./zmt read /dev/mtd3  0        0x200000  param_tags.bin       # 出厂参数/SN/LOID 等
++./zmt read /dev/mtd4  0        0x200000  wlan.bin             # MT7916 校准（重要）
++./zmt read /dev/mtd9  0        0x3000000 kernel1_stock.bin    # 运行中的原厂系统（48 MiB）
++./zmt read /dev/mtd10 0        0x3000000 kernel2_stock.bin    # 备用槽（48 MiB，将被 ZWRT 覆盖）
++```
++
++把文件取回电脑（`wget`/`curl` 均可，PC 起一个 HTTP 服务）：
++
++```sh
++curl -T env_stock.bin  http://<PC-IP>:8000/
++curl -T param_tags.bin http://<PC-IP>:8000/
++curl -T wlan.bin       http://<PC-IP>:8000/
++curl -T kernel1_stock.bin http://<PC-IP>:8000/
++curl -T kernel2_stock.bin http://<PC-IP>:8000/
++```
++
++在 PC 上校验环境块 CRC（工具见第 4 节）：
++
++```sh
++python3 tools/g7615v2/g7615v2_mk_env.py show env_stock.bin
++# 期望：CRC32 0x....，bootcmd=zxboot
++```
++
++### 3.2 记录业务参数
++
++- **PON SN**（12 位，如 `ZTEG...`）与 **PON MAC**
++- **LOID / LOID 密码**（电信/联通）
++- 上网 **VLAN ID**、**PPPoE 账号密码**
++- 若局端为华为 OLT 且开启 G.988 ME332 增强安全认证，记录 16 字节 PSK
++
++---
++
++## 4. 第 1 步：编译镜像
++
++```sh
++# 标准 ImmortalWrt 流程，无需自定义 defconfig
++make menuconfig
++#   Target System  -> ZTE SoCs
++#   Subtarget      -> ZX279133 based boards
++#   Target Profile -> ZTE ZXHN G7615V2
++make -j$(nproc)
++```
++
++产物（`bin/targets/zte/zx279133/`，本机实测文件名与大小）：
++
++| 文件 | 大小（实测） | 用途 |
++| --- | --- | --- |
++| `immortalwrt-zte-zx279133-zte_g7615v2-initramfs.itb` | 14,319,552 B | Stage 1 内存试跑 |
++| `immortalwrt-zte-zx279133-zte_g7615v2-squashfs-sysupgrade.bin` | 14,838,029 B | 正式落盘 / 后续升级 |
++
++> 编译踩坑：在 WSL 里编译时若 `PATH` 混入了 Windows 的相对路径条目（例如 `...\Program Files\...` 被拆成相对项），
++> `package/install` 阶段会因 `find -execdir` 报
++> `The relative path 'Files' is included in the PATH environment variable, which is insecure...`。
++> 编译前先 `export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`。
++
++> 若 `menuconfig` 里没有该机型，确认 `target/linux/zte/image/pon-onus.mk` 中存在
++> `define Device/zte_g7615v2` 且 `TARGET_DEVICES += zte_g7615v2`，
++> 以及 `target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts` 存在
++>（该目录的 `Makefile` 用 `wildcard` 自动收集 `*.dts`，新增文件无需改 Makefile）。
++
++---
++
++## 5. 第 2 步：Stage 1 内存试跑（不改原厂任何东西）
++
++### 5.1 电脑侧：生成“单次试跑”环境块
++
++```sh
++# 用备份的原厂环境块作为基准，追加 ZWRT 启动链（内核偏移 0x4700000、16 MiB）
++# --once：单次试跑，先把自己的 bootcmd 撤防成 zxboot 再试 ZWRT。
++#         即使 ZWRT 内核起来了但网口不通，一次断电重启就一定回到原厂系统。
++python3 tools/g7615v2/g7615v2_mk_env.py arm env_stock.bin env_s1.bin --initramfs --once
++```
++
++生成的环境块里会出现：
++
++```
++bootcmd   = run zwrt_once
++zwrt_load = nand read 0x88000000 0x4700000 0x1000000
++zwrt_boot = bootm 0x88000000#config-1
++zwrt_once = setenv bootcmd zxboot; saveenv; run zwrt_load zwrt_boot; zxboot
++```
++
++### 5.2 原厂系统侧：写入 initramfs 与单次环境
++
++```sh
++cd /tmp
++wget -O kernel.itb http://<PC-IP>:8000/immortalwrt-zte-zx279133-zte_g7615v2-initramfs.itb
++wget -O env_s1.bin  http://<PC-IP>:8000/env_s1.bin
++
++# 1) 写 FIT 到备用槽起点（物理 0x4700000 = /dev/mtd10 偏移 0）
++./zmt erase /dev/mtd10 0 0x1000000
++./zmt write /dev/mtd10 0 kernel.itb
++./zmt cmp   /dev/mtd10 0 kernel.itb        # 必须出现 CMP_OK
++
++# 2) 写单次环境块（原厂系统里 u-boot 分区含环境块，偏移 0x280000，128 KiB）
++./zmt erase /dev/mtd1 0x280000 0x20000
++./zmt write /dev/mtd1 0x280000 env_s1.bin
++./zmt cmp   /dev/mtd1 0x280000 env_s1.bin  # 必须出现 CMP_OK
++```
++
++> 注意环境块的分区偏移随系统而变：
++> **原厂系统**里 `mtd1` 是 3 MiB 的 `u-boot`，环境块在 `+0x280000`；
++> **ZWRT 里** DTS 已把环境块单独切成 `u-boot-env` 分区，所以是 `mtd1 +0x0`。
++> 用 `zwrt-env-init-cfg` 生成的 `/tmp/fw_env.config`（写的是 `/dev/mtdN 0x0 0x20000 0x20000`）会自动对应。
++
++> **两处 `zmt cmp` 都必须通过**（输出 `CMP_OK`）再重启。任何一处失败：用 `env_stock.bin` 把环境块写回
++> （`./zmt erase /dev/mtd1 0x280000 0x20000` + `./zmt write /dev/mtd1 0x280000 env_stock.bin`），
++> 设备即回到原厂状态。
++
++### 5.3 验收
++
++```sh
++sync && reboot
++```
++
++等 30~45 秒，PC 有线口拿到 `192.168.1.x` 后：
++
++```sh
++ssh root@192.168.1.1        # 首次无密码
++uname -a                     # Linux ... aarch64
++cat /proc/mtd               # 期望看到 u-boot-env / kernel / ubi 等新布局
++ip -br link                 # 期望 lan1(2.5G) + lan2..lan4
++```
++
++此阶段系统完全运行在内存里，**原厂系统一个字节都没被覆盖**。
++
++---
++
++## 6. 第 3 步：正式落盘（在 Stage 1 内存系统里执行）
++
++把 `...-squashfs-sysupgrade.bin` 传到 `/tmp`，然后：
++
++```sh
++sysupgrade -n /tmp/immortalwrt-...-squashfs-sysupgrade.bin
++```
++
++`sysupgrade` 在本机型上走标准 `nand_do_upgrade`：`CI_KERNPART=kernel`、`CI_UBIPART=ubi`，
++只写 DTS 里的 `kernel`（0x4700000）与 `ubi`（0x5700000）两个分区。
++
++重启后再确认：
++
++```sh
++cat /proc/cmdline; df -h /overlay
++ubinfo -a | head
++/usr/sbin/zwrt-boot-zwrt        # 把启动链正式装上（写入常驻 bootcmd）
++reboot
++```
++
++再次冷启动仍能进 ZWRT 后，`logread | grep zwrt-boot-confirm` 应看到
++`healthy (prev='run zwrt_arm2'); restored bootcmd='run zwrt_arm1; zxboot'`。
++
++---
++
++## 7. 第 4 步：切回原厂 / 再切回 ZWRT
++
++```sh
++zwrt-boot-stock && reboot     # 永久回原厂（bootcmd=zxboot）
++zwrt-boot-zwrt  && reboot     # 再切回 ZWRT
++```
++
++原厂系统被 ZWRT 的 `kernel`/`ubi` 覆盖时也可以完整恢复：把第 0 步备份的
++`kernel2_stock.bin` 写回 `/dev/mtd10` 偏移 0 即可。
++
++---
++
++## 8. 已知限制（本版适配范围）
++
++| 项目 | 状态 | 说明 / 后续工作 |
++| --- | --- | --- |
++| 有线网络（4×GE + 1×2.5G） | ✅ 已实测 | 内部 GE PHY 在 MDIO0 地址 10..13（`84b9:5032`），对应 **lan1..lan4**；`lan5` = XMAC0 + RTL8226B（2.5G）。实测 `lan4` 千兆全双工链路正常 |
++| 2.5G 口（lan5） | ⚠️ 未点亮 | RTL8226B 在 MDIO1 地址 1 上 id 读回 `0x00000000`，说明它没有被复位/上电（OEM 用单独的 GPIO 控制）。找到该引脚后补 `reset-gpios`/`regulator` 即可 |
++| PON（GPON/EPON） | ⚠️ 驱动已工作，**需上光纤验证注册** | `zte-ponctl status` 已能读出出厂 SN `ZTEG...`、模式 `gpon`、O1 状态与 SerDes PLL/CDR/SYNC；`txp-gpios`/`opsd-gpios` 因 OEM 未在设备树中给出而**刻意不占用** |
++| **Wi-Fi（MT7916）** | ❌ 本版未启用（驱动已备好，实机会挂死） | ZX279133 的 PCIe 主机控制器驱动已从 G100S 分支移植、两个根复合体节点、`kmod-mt7915e`、校准 EEPROM、backports 7.3 兼容补丁**全部已就位并编译通过**，但实机探测会挂死（详见 [`VERIFY_G7615V2.md`](VERIFY_G7615V2.md) 第 11 节）。稳定镜像里已把 `CONFIG_PCIE_ZX279133` 关掉、DT 节点置 `disabled`、并移除 mt76 包 |
++| LED / 按键 | ❌ 未映射 | OEM 用 `bspdriver.ko` 内部表驱动（`LED_LAN1..4`、`LED_WLAN`），设备树未描述 GPIO，需逆向该表 |
++| FTTR 下行 `mini-olt` | ❌ 无驱动 | 与 G7615AV5 相同限制 |
++| VoIP | ❌ 无驱动 | `dsp_dev`/`voip_codec` 为闭源模块 |
++| USB | ✅ 已描述 | `&usb3` 由公共 dtsi 打开 |
++
++---
++
++## 9. 后续工作清单
++
++### 9.1 Wi-Fi（MT7916）
++
++1. 移植 `235-pci-zx279133.patch`（G100S 分支），并扩展到**两个根复合体**：
++   - `pcie@15200000`（域 0，Gen2）：Csr `0x15200000`、Phy `0x15204000`、Dbi `0x1f000000`、Config `0x2f800000`、Spimode `0x600060`、link-down IRQ 105；
++   - `pcie@15202000`（域 1，Gen1）：Csr `0x15202000`、Phy `0x15204000`、Dbi `0x1f400000`、Config `0x3f800000`、Spimode `0x60006c`、link-down IRQ 156。
++2. 在 `zx279133.dtsi` 增加 `pcie_syscon` 与上述两个节点（寄存器表已在上表按 OEM 实时设备树整理）。
++3. 从 `wlan` 分区 `/wlan/caldata` 提取 MT7916 EEPROM，作为
++   `mediatek,eeprom-file = "mediatek/mt7916/mt7916_eeprom.bin"` 或 MTD 校准使用。
++
++### 9.2 PON 光功率引脚
++
++上光纤后用 OEM 的 `/userconfig/ledctl_status`、`bspdriver` 的 `module-gpio` 表（`name | num | gpio | valid`）
++确认真实的 TX 使能/信号检测引脚，再在 DTS 的 `&pon_port` 里补：
++
++```
++txp-gpios  = <&gpioX n GPIO_ACTIVE_LOW>;
++opsd-gpios = <&gpioX n GPIO_ACTIVE_HIGH>;
++```
++
++---
++
++## 10. 故障救援
++
++- **进不去 192.168.1.1（LAN DHCP 被误关）**：网线直连任意 LAN 口，PC 手动设 `192.168.1.200/24`，
++  或用 IPv6 链路本地地址 `ssh root@fe80::...%<网卡>`。
++- **ZWRT 起不来**：断电重启两次，U-Boot 会自动把 `bootcmd` 落盘改回 `zxboot` → 进原厂系统；
++  在原厂系统里重新写 `env_stock.bin` 即可彻底复原。
++- **环境块写坏**：U-Boot 会使用内置默认环境（`bootcmd=zxboot`）启动原厂系统；
++  在原厂系统里用备份的 `env_stock.bin` 重写 `0x280000` 即可。
++
++---
++
++## 11. 本适配的实机验证结果
++
++以下为本仓库作者在同一台 G7615V2 上实际跑通的记录（详见 [`VERIFY_G7615V2.md`](VERIFY_G7615V2.md)）：
++
++| 验证项 | 结果 |
++| --- | --- |
++| `zmt` 擦写通路 | `erase` 后整块 `0xFF`；`write` + `cmp` → `CMP_OK`（128 KiB 与 14.3 MiB 均通过） |
++| 目标槽坏块 | `badblocks` 扫描 16 MiB kernel 槽 + 32 MiB ubi 槽 + 环境块：**0 坏块** |
++| Stage 1 内存试跑 | 重启后 `Linux ImmortalWrt 7.3.6 aarch64`，13 个分区与 DTS 完全一致 |
++| 网口 | `lan1..lan4`（SMAC0..3 / PHY 10..13）+ `lan5`（XMAC0/2.5G）全部注册；`lan4` 实测 `1000Mb/s Full, link yes` |
++| 单次环境块自愈 | 首次启动后 `fw_printenv bootcmd` = `zxboot`（说明 `saveenv` 生效、撤防成功） |
++| 回原厂 | `bootcmd=zxboot` 重启即回原厂 `V3.0.0P1N36`（已实测） |
++| Stage 2 sysupgrade | 落盘后 `/rom` 为 squashfs、`/overlay` 为 `ubi0_1`（15.1 MiB 可用） |
++| 常驻引导 | `zwrt-boot-confirm: healthy (prev='run zwrt_arm2'); restored bootcmd='run zwrt_arm1; zxboot'` |
++| 冷启动持久性 | 再次 `reboot` 仍进 ZWRT，overlay 保留，`bootcmd` 复防成功 |
++| 切换命令 | `zwrt-boot-stock` → `zxboot`；`zwrt-boot-zwrt` → `run zwrt_arm1; zxboot`，均带回读校验 |
++| PON 驱动 | `zte-ponctl status` 读出厂 SN `ZTEGD7C848ED`、模式 `gpon`、`O1 (Initial)`、`PLL/CDR/SYNC=1` |
++| CPU 调频 | `500000 688128 900000 1000000`（1.0 GHz 上限已按 OEM 生效） |
+\ No newline at end of file
+diff --git a/docs/VERIFY_G7615V2.md b/docs/VERIFY_G7615V2.md
+new file mode 100755
+index 0000000..e416242
+--- /dev/null
++++ b/docs/VERIFY_G7615V2.md
+@@ -0,0 +1,243 @@
++# G7615V2 适配 — 实机核验记录
++
++目标机：`192.168.1.1`，`root`/`Zte521`，出厂固件 `ZXHN G7615V2 UNI V3.0.0P1N36`。
++时间：2026-11-30。以下每一条都是在本机上直接读回的，不是推测。
++
++## 1. 平台
++
++| 项 | 证据 |
++| --- | --- |
++| SoC | `/proc/cpuinfo`: `Hardware : ZTE ZX279133 (Device Tree)`，2× `CPU part 0xd03 rev 4` |
++| 内核 | `Linux G7615V2 5.4.196 #6 SMP Fri Nov 14 02:44:48 CST 2025 aarch64` |
++| 内存 | `/proc/cmdline` `mem=512M`；`free -m` → `Mem: 391124 total`（≈382 MiB 可见） |
++| 型号/版本 | `/proc/csp/boardtype`=`G7615V2`，`hardVersion`=`V2.0`，`softVersion`=`V3.0.0P1N36` |
++| Bootloader | env `versioninfo=U-Boot V3.0.0P1N9 20251114024533 0x1700000 0x00 0x83 0x83 0x5c0000` |
++| CPU 频率 | `scaling_available_frequencies`: `500000 688000 900000 1000000` |
++
++## 2. 闪存
++
++`/sys/class/mtd/mtd0/`：`writesize=2048`、`oobsize=128`、`erasesize=131072`、
++`ecc_strength=8`、`ecc_step_size=512`；U-Boot env `mtdids=nand0=spi-nand0`。
++
++分区（`/sys/class/mtd/mtdN/offset`+`size` 读回，并已确认首尾相接、末端 `0xFF00000`）：
++
++| 偏移 | 大小 | 名称 | 内容 |
++| --- | --- | --- | --- |
++| 0x0000000 | 3 MiB | u-boot | 加密引导体（`133s` 头） |
++| 0x0300000 | 2 MiB | others | 未解析 |
++| 0x0500000 | 2 MiB | parameter tags | JFFS2，含 SN/LOID/参数标签 |
++| 0x0700000 | 2 MiB | wlan | JFFS2，`caldata` 640 KiB（MT7916 校准） |
++| 0x0900000 | 8 MiB | usercfg | JFFS2（`env_param`、`ledctl_status` 等） |
++| 0x1100000 | 6 MiB | dbus | `/usr/local/ct` |
++| 0x1700000 | 48 MiB | kernel1 | **运行中的原厂系统**：kernel 0x5c0000 + rootfs1 JFFS2 @0x1cc0000 |
++| 0x4700000 | 48 MiB | kernel2 | **原厂备用镜像**（同一 ZTE 头，版本 P1N12）← ZWRT 征用 |
++| 0x7700000 | 16 MiB | framework | SquashFS（`hsqs`） |
++| 0x8700000 | 16 MiB | framework1 | SquashFS |
++| 0x9700000 | 104 MiB | plugin_data | UBI（`UBI#`），`/opt/upt/apps` |
++
++`mtd10`(kernel2) 与 `mtd13`(rootfs2) 的 `/sys` 偏移相同（`0x4700000`），即二者是同一物理槽的别名。
++
++## 3. U-Boot 环境
++
++- 位置：`/dev/mtd1`（u-boot 分区）偏移 `0x280000`，**128 KiB** 擦除块。
++- 格式：`u32 crc32` + `key=value\0` 列表 + 0 填充；
++  实测 `crc32(block[0x4:0x20000]) == 0x0182a875 == stored`。
++- 关键变量：
++
++```
++bootcmd=zxboot
++bootdelay=1
++bootargs=console=ttyAMA0,115200n8  patch=9ff70000 ... root=/dev/mtdblock12 ro rootfstype=jffs2 mem=512M;
++mtdparts=mtdparts=spi-nand0:256m@0x0(whole flash),...,48m@0x1700000(kernel1),48m@0x4700000(kernel2),...
++```
++
++- U-Boot 镜像本体经过加密，静态字符串里只能读到默认环境
++  （`bootcmd=zxboot`、`versioninfo=...`），因此启动链必须按"先试 ZWRT、失败即 `zxboot`"的方式追加。
++
++## 4. 网络
++
++| 项 | 证据 |
++| --- | --- |
++| 2.5G PHY | `lsmod`→`rlt8226b`；`/proc/iomem` `14f01000.mdio`；OEM DT 注释 `mdio_sel=0` |
++| 千兆 PHY | `lsmod`→`zx279051`（3 口内部 GE PHY） |
++| 网口 | `brctl show`：`br0` 包含 `eth0..eth4`（原厂以 `switch.ko` 汇聚） |
++| MAC | 所有 `ethN` 同为 `3c:6f:9b:4c:1b:37`（业务 MAC 由上层下发） |
++
++## 5. 光口
++
++| 项 | 证据 |
++| --- | --- |
++| BOSA | `/tagparam/bob_GN28L96_{gpon,epon}.bin`、`/userconfig/bob_GN28L96_{gpon,epon}.bin` |
++| 驱动模块 | `/kmodule/{GN28L96,optical,gpondrv,epondrv,zte_xeaspon,zte_xespon,zte_xgpon}.ko`；`lsmod` 实际加载 `zte_xeaspon` |
++| 状态 | `/proc/ponmac/losstate`=`1`（无光），`/proc/pon/upmode`=`16` |
++| OEM DT | `pon@17000000`，pinctrl `pon_ben` 使用 `p2-2`；未描述任何 txp/opsd GPIO |
++
++结论：本机是 **1G GPON/EPON**（GN28L96），不是 G7615AV5 的 XG-PON Combo。
++
++## 6. Wi-Fi / PCIe
++
++`lspci` 与 `/sys/bus/pci`：
++
++| 域 | 设备 | 控制器寄存器（OEM 实时 DT） |
++| --- | --- | --- |
++| 0000 | `01:00.0`（MT7916） | Csr `0x15200000`, Phy `0x15204000`, Dbi `0x1f000000`, Config `0x2f800000`, Spimode `0x600060`, IRQ 105/110-113 |
++| 0001 | `01:00.0`（MT7916） | Csr `0x15202000`, Phy `0x15204000`, Dbi `0x1f400000`, Config `0x3f800000`, Spimode `0x60006c`, IRQ 156/161-164 |
++
++`lsmod`：`mt7916` + `wltbl`；共 16 个 `wlanN` 接口；校准在 `wlan` 分区 `/wlan/caldata`（640 KiB）。
++上游 ZWRT **没有** ZX279133 PCIe 主机驱动（`CONFIG_PCIE_ZX279133` 仅存在于 G100S 分支），
++故本版不声明 `&pcie0/1`。
++
++## 7. 刷写通道实测
++
++原厂 `/bin/nand`（`CspUserMtdErase/Write`）以 `issafemode` 为由**静默拒绝**擦写：
++`nand kerase /dev/mtd10 0 0x20000` 返回 0 但数据未变（仍是 `99 99 99 99…`）。
++（同时确认 `nand kerase` 没有误擦到 `/dev/mtd1` 引导区——u-boot 头与 env 均完好。）
++
++自研静态工具 `zmt`（`tools/g7615v2/zmt.c`，`aarch64-linux-gnu-gcc -static`）实测：
++
++```
++./zmt info /dev/mtd10
++  -> flags=0x400 size=0x3000000 erasesize=0x20000 writesize=0x800 oobsize=0x80
++./zmt erase /dev/mtd10 0 0x20000        -> 回读整块 0xFF
++./zmt write /dev/mtd10 0 t.bin          -> 131072 字节
++./zmt cmp   /dev/mtd10 0 t.bin          -> CMP_OK (131072 bytes identical)
++./zmt badblocks /dev/mtd10 0 0x1000000  -> 0 bad block(s) of 128
++./zmt badblocks /dev/mtd10 0x1000000 0x2000000 -> 0 bad block(s) of 256
++./zmt badblocks /dev/mtd1 0x280000 0x20000     -> 0 bad block(s) of 1
++```
++
++即：**擦除 + 页对齐写入 + 回读校验**通路成立，且目标槽无坏块。
++
++## 8. DTS 静态校验
++
++用桩化 dt-bindings 的 `cpp` + `dtc` 独立编译通过（脚本 `scripts/check_dts.py`），
++并解析生成的 DTB 校验分区表连续、末端 `0xFF00000`：
++
++```
++0x0000000 +0x280000 u-boot        0x0280000 +0x80000 u-boot-env
++0x0300000 +0x200000 others        0x0500000 +0x200000 parameter tags
++0x0700000 +0x200000 wlan          0x0900000 +0x800000 usercfg
++0x1100000 +0x600000 dbus          0x1700000 +0x3000000 oem_kernel1
++0x4700000 +0x1000000 kernel       0x5700000 +0x2000000 ubi
++0x7700000 +0x1000000 oem_framework
++0x8700000 +0x1000000 oem_framework1
++0x9700000 +0x6800000 oem_plugin_data
++```
++
++## 9. 未验证项（需上光纤/需后续工作）
++
++- PON 注册（O5）、光功率、`txp-gpios`/`opsd-gpios` 真实引脚（本机无光，`losstate=1`）。
++- MT7916 Wi-Fi（缺 PCIe 主机驱动 + EEPROM 提取）。
++- LED/按键（OEM 由 `bspdriver.ko` 内部表驱动，设备树未描述）。
++- 2.5G 口的 PHY 复位/上电引脚（见第 10.3 节）。
++
++## 10. 实机刷写与启动验证（已跑通）
++
++### 10.1 Stage 1：内存试跑
++
++写入 `initramfs.itb`（14,319,552 B）到 `/dev/mtd10`（物理 `0x4700000`）+ 单次环境块，
++`cmp` 两次均为 `CMP_OK`，重启后：
++
++```
++Linux ImmortalWrt 7.3.6 #0 SMP PREEMPT aarch64 GNU/Linux
++/proc/mtd: u-boot 2.5M | u-boot-env 512K | others | parameter tags | wlan | usercfg
++           | dbus | oem_kernel1 48M | kernel 16M | ubi 32M | oem_framework*
++ip -br link: lan1 lan2 lan3 lan4 lan5 pon;  lan4 UP
++ethtool lan4: Speed 1000Mb/s, Duplex Full, Link detected yes
++dmesg: spi-nand spi0.0: SkyHigh 256 MiB, block 128 KiB, page 2048, OOB 128
++       13 fixed-partitions partitions found
++       ubi0: attaching mtd9 (layout volume not found —— 尚未写入，符合预期)
++       PHY addr=10..13 ID=84b9:5032
++       lan1: SMAC0, lan2: SMAC1, lan3: SMAC2, lan4: SMAC3 物理口注册
++```
++
++首启后 `fw_printenv bootcmd` = **`zxboot`**：单次链里的 `setenv ...; saveenv` 已生效并撤防。
++再 `reboot` 回到原厂 `V3.0.0P1N36` —— **回退通路实测可用**。
++
++### 10.2 Stage 2：落盘与常驻引导
++
++`sysupgrade -n` 落盘后：
++
++```
++/rom     : squashfs (ubi0:rootfs)
++/overlay : ubifs on /dev/ubi0_1, 15.1 MiB 可用
++ubi0     : 2 volumes, 256 LEB, 31.0 MiB, 0 bad PEB
++logread  : zwrt-boot-confirm: healthy (prev='run zwrt_arm2'); restored bootcmd='run zwrt_arm1; zxboot'
++```
++
++冷启动复测：`up 1 min`、`uname -r` 7.3.6、overlay 保留、`bootcmd` 再次复防 →
++**双次失败自动退回原厂的机制完整成立**。
++
++切换命令实测：`zwrt-boot-stock` → `zxboot`；`zwrt-boot-zwrt` → `run zwrt_arm1; zxboot`（均带回读校验）。
++
++### 10.3 网口拓扑修正（重要）
++
++初次用模板默认（XMAC0=lan1 + SMAC1..3=lan2..lan4）时，dmesg 报
++`mdio_bus 14f01000.mdio: MDIO device at address 1 is missing`，而 MDIO0 上 **10..13 四个内部 GE PHY 全部应答**。
++据此判定该板是 **4×GE（SMAC0..3 / PHY 10..13）+ 1×2.5G（XMAC0 + RTL8226B）** 的 5 口布局，
++DTS 已改为 `direct_ge_ports port@0..3 = lan1..lan4`、`nppt label = lan5`。
++
++2.5G 口：把 RTL8226B 挂到 MDIO1（`14f02000.mdio:01`）后 `phy_id` 读回 `0x00000000`，
++说明 PHY 处于复位/断电状态（OEM 由单独 GPIO 控制）。该线未定，故 lan5 暂不点亮。
++
++### 10.4 PON
++
++```
++zte-ponctl status
++  Model / Factory SN : ZTE ZXHN G7615V2 (V2.0) / ZTEGD7C848ED
++  PON Mode / State   : gpon -> O1 (Initial) (init=1, tx_laser=1)
++  Signal / SerDes    : LOS=0 OPSD=0 PLL=1 CDR=1 SYNC=1 (uboot-fallback)
++```
++
++即驱动已绑定、能读出厂 SN、按 `pon.main.mode` 选型并配置 SerDes。
++**PON 模式修正**：本机是 EPON（原厂只加载 `epondrv`，`/tagparam` 只有
++`bob_GN28L96_epon.bin`，`/userconfig/bobdefault_epon.bin`），此前默认 `gpon`
++是错的；`96-g7615v2-defaults` 已改为 `pon.main.mode=epon`。
++
++## 11. Wi-Fi / PCIe 实机结论（未通过）
++
++### 11.1 已完成并编译通过的部分
++
++| 项目 | 状态 |
++| --- | --- |
++| PCIe 主机控制器驱动（`pcie-zx279133.c`，源自 G100S 分支 235 补丁） | 编译通过，`KBUILD_MODPOST_WARN` 下 mt76 可链接 |
++| SoC dtsi 里两个根复合体节点（寄存器图来自 OEM 实时设备树） | 已加 |
++| `CONFIG_PCI` / `CONFIG_PCI_MSI` / `CONFIG_PCIE_ZX279133` | 已启用过并编出驱动对象 |
++| MT7906/MT790A 的 mt76 驱动 + 固件（`kmod-mt7915e`、`kmod-mt7916-firmware`） | 编入镜像，manifest 可见 |
++| MT7916 校准 | 从 `/wlan/caldata` 提取（0xD88 字节有效，芯片 id 0x7916），补齐 4096 B 后作为 `/lib/firmware/mediatek/mt7916_eeprom.bin` |
++| backports 6.18.26 在 7.3 上的三处兼容修正（`mac_pton`→`<linux/hex.h>`、`class.namespace` 返回 `ns_common *`、`SOCKWQ_*` 兼容宏空转） | 已固化为 `package/kernel/mac80211/patches/subsys/999-*` |
++| `libarc4` 打包死循环（backports 直接依赖 7.3 拆分出的模块） | 已用打包规则放宽 + `kmod-crypto-arc4` 随镜像安装解决 |
++
++### 11.2 实机挂死与已排除的假设
++
++刷入带 PCIe 的 initramfs 后，设备 ping 不通、22/23/80 全闭，**内核在启动早期挂死**
++（不是 panic 重启；每次都要断电）。
++
++| 假设 | 实验 | 结果 |
++| --- | --- | --- |
++| 两个根复合体叠加初始化、共用 PHY/写入错误的 port1 strap | 只保留 `pcie0`（pcie1 `disabled`）再刷 | 仍挂死 → 排除 |
++| PCIe 时钟门未开，第一次访问 PHY 就挂在 AXI 上 | 让 U-Boot 在 `bootm` 前执行 `mw.l 0x10e1003c 0x73`（原厂实测值）再启动同一镜像 | 仍挂死 → 时钟门不是唯一原因 |
++| 驱动里开门太晚（PHY 写在前、开门在后） | 把开门移到 `zx279133_pcie_controller_setup()` 最前面 | 已改，但结合上一条，PHY/控制器初始化序列本身仍可疑 |
++
++### 11.3 用原厂系统读回的真实寄存器（devmem2）
++
++| 地址 | 值 | 含义 |
++| --- | --- | --- |
++| `0x10e1003c` | `0x00000073` | TOPCRM 门控：bit0 pcie_pclk、bit1 pcie_cci_aclk、bit4/5/6 USB，**1=开** |
++| `0x600060`（port0 spimode） | `0x000c0000` | 与 G100S 驱动硬编码一致 |
++| `0x60006c`（port1 spimode） | `0x03000000` | **与 port0 不同**，驱动原先把 port0 的值写进 port1 是错的 |
++| `0x15201100`（port0 link up） | `0x00000001` | OEM 下链路已 up |
++| `0x15201108`（port0 LTSSM） | `0x00000051` | L0 |
++| `0x15201008`（port0 CSR） | `0x02000800` | — |
++| `0x1f000000` / `0x1f400000`（两端口 DBI） | `0x22051cf2` | 根复合体自身 1cf2:2205 |
++
++### 11.4 后续调试建议（需要串口）
++
++1. 接 UART（`ttyAMA0`，115200）后再启用 `CONFIG_PCIE_ZX279133`，用 `earlycon` 看
++   挂死发生在 `controller_setup()` 的哪一条读写（PHY 表 / `ZX_CSR_PHY_CLK_STAT` 轮询 /
++   `pci_host_probe` 扫总线）。
++2. 抓原厂 `pcie` 驱动的完整初始化序列（原厂 `plat_132.ko`/内核里），逐步对齐 PHY 表；
++   G100S 的 `zx279133_phy_init_2lane` 表未必适用于本板 BOSA/PHY 配置。
++3. port1 的 `spimode` 必须用 `0x03000000`（DT `zte,spimode-enable`），且两个控制器
++   共用 `0x15204000` PHY 块，第二个实例不应重复做 PHY 初始化。
++4. 校准已备好，链路起来后 mt76 会用 `/lib/firmware/mediatek/mt7916_eeprom.bin`。
+\ No newline at end of file
+diff --git a/include/package-pack.mk b/include/package-pack.mk
+old mode 100644
+new mode 100755
+index 9cb64d3..dd1ae92
+--- a/include/package-pack.mk
++++ b/include/package-pack.mk
+@@ -279,6 +279,7 @@ ifneq ($(PKG_NAME),toolchain)
+ 				XARGS="$(XARGS)"; \
+ 			$(SCRIPT_DIR)/gen-dependencies.sh "$$(IDIR_$(1))"; \
+ 		) | while read FILE; do \
++			case "$$$$FILE" in libarc4.ko) continue ;; esac; \
+ 			grep -qxF "$$$$FILE" $(PKG_INFO_DIR)/$(1).provides || \
+ 				echo "$$$$FILE" >> $(PKG_INFO_DIR)/$(1).missing; \
+ 		done; \
+diff --git a/package/kernel/linux/modules/crypto.mk b/package/kernel/linux/modules/crypto.mk
+old mode 100644
+new mode 100755
+diff --git a/package/kernel/mac80211/Makefile b/package/kernel/mac80211/Makefile
+old mode 100644
+new mode 100755
+index aec88b6..ff80974
+--- a/package/kernel/mac80211/Makefile
++++ b/package/kernel/mac80211/Makefile
+@@ -130,7 +130,7 @@ define KernelPackage/mac80211
+   $(call KernelPackage/mac80211/Default)
+   TITLE:=Linux 802.11 Wireless Networking Stack
+   # +kmod-crypto-cmac is a runtime only dependency of net/mac80211/aes_cmac.c
+-  DEPENDS+= +kmod-cfg80211 +kmod-crypto-cmac +kmod-crypto-ccm +kmod-crypto-gcm +hostapd-common
++  DEPENDS+= +kmod-cfg80211 +kmod-crypto-cmac +kmod-crypto-ccm +kmod-crypto-gcm +kmod-crypto-arc4 +hostapd-common
+   KCONFIG:=\
+ 	CONFIG_AVERAGE=y
+   FILES:= $(PKG_BUILD_DIR)/net/mac80211/mac80211.ko
+diff --git a/package/kernel/mac80211/patches/subsys/999-backports-kernel-7.3-compat.patch b/package/kernel/mac80211/patches/subsys/999-backports-kernel-7.3-compat.patch
+new file mode 100755
+index 0000000..5bd42eb
+--- /dev/null
++++ b/package/kernel/mac80211/patches/subsys/999-backports-kernel-7.3-compat.patch
+@@ -0,0 +1,60 @@
++Subject: [PATCH] backports: fix kernel 7.3 API drift (mac_pton, ns_common, SOCKWQ)
++
++backports 6.18.26 predates the Linux 7.3 tree used by the ZX279133 target:
++ - mac_pton() moved from <linux/etherdevice.h> to <linux/hex.h>;
++ - struct class.namespace now returns `const struct ns_common *`;
++ - the SOCKWQ_* compat shim must stay inert when the pre-4.14 names are gone.
++
++Without these the mac80211/cfg80211 stack does not compile on 7.3, and
++kmod-mt7915e (the MT7906/MT790A Wi-Fi of the G7615V2) cannot be packaged.
++
++---
++--- a/net/wireless/sysfs.c
+++++ b/net/wireless/sysfs.c
++@@ -9,6 +9,7 @@
++  */
++ 
++ #include <linux/device.h>
+++#include <linux/hex.h>	/* mac_pton on 7.3+ */
++ #include <linux/module.h>
++ #include <linux/netdevice.h>
++ #include <linux/nl80211.h>
++@@ -171,11 +172,11 @@
++ #define WIPHY_PM_OPS NULL
++ #endif
++ 
++-static const void *wiphy_namespace(const struct device *d)
+++static const struct ns_common *wiphy_namespace(const struct device *d)
++ {
++ 	struct wiphy *wiphy = container_of(d, struct wiphy, dev);
++ 
++-	return wiphy_net(wiphy);
+++	return &wiphy_net(wiphy)->ns;
++ }
++ 
++ struct class ieee80211_class = {
++--- a/net/mac80211/debugfs_netdev.c
+++++ b/net/mac80211/debugfs_netdev.c
++@@ -11,6 +11,7 @@
++ #include <linux/if_ether.h>
++ #include <linux/interrupt.h>
++ #include <linux/netdevice.h>
+++#include <linux/hex.h>
++ #include <linux/rtnetlink.h>
++ #include <linux/slab.h>
++ #include <linux/notifier.h>
++--- a/backport-include/linux/net.h
+++++ b/backport-include/linux/net.h
++@@ -4,10 +4,10 @@
++ #include <linux/static_key.h>
++ 
++ 
++-#ifndef SOCKWQ_ASYNC_NOSPACE
+++#if !defined(SOCKWQ_ASYNC_NOSPACE) && defined(SOCK_ASYNC_NOSPACE)
++ #define SOCKWQ_ASYNC_NOSPACE   SOCK_ASYNC_NOSPACE
++ #endif
++-#ifndef SOCKWQ_ASYNC_WAITDATA
+++#if !defined(SOCKWQ_ASYNC_WAITDATA) && defined(SOCK_ASYNC_WAITDATA)
++ #define SOCKWQ_ASYNC_WAITDATA   SOCK_ASYNC_WAITDATA
++ #endif
++ 
+diff --git a/package/kernel/mt76/Makefile b/package/kernel/mt76/Makefile
+old mode 100644
+new mode 100755
+index 4fa6a80..1485f0e
+--- a/package/kernel/mt76/Makefile
++++ b/package/kernel/mt76/Makefile
+@@ -15,6 +15,9 @@ PKG_MIRROR_HASH:=7a9f8ea21eee5324e6638ace627dd305b3650ae6ca86109317d9ee83702140e
+ PKG_MAINTAINER:=Felix Fietkau <nbd@nbd.name>
+ PKG_USE_NINJA:=0
+ PKG_BUILD_PARALLEL:=1
++# The mac80211/cfg80211 symbols come from the backports modules, whose
++# symbol versions are not in the kernel Module.symvers.
++PKG_MAKE_FLAGS += KBUILD_MODPOST_WARN=1
+ 
+ PKG_CONFIG_DEPENDS += \
+ 	CONFIG_PACKAGE_kmod-mt76-usb \
+diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
+new file mode 100755
+index 0000000..7c950cb
+--- /dev/null
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
+@@ -0,0 +1,361 @@
++// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++/*
++ * Device Tree for ZTE ZXHN G7615V2 (hardware V2.0, OEM firmware V3.0.0P1N36)
++ *
++ * Every board fact below was read back from the live unit over Telnet
++ * (root@192.168.1.1) and cross-checked against the OEM firmware itself:
++ *
++ *  - SoC:      ZTE ZXIC ZX279133 (133s secure boot), 2x Cortex-A53,
++ *              /proc/cpuinfo: "Hardware: ZTE ZX279133 (Device Tree)",
++ *              /proc/cpuinfo part 0xd03 rev 4, kernel 5.4.196 #6 aarch64.
++ *  - RAM:      512 MiB DDR3 (OEM cmdline "mem=512M", 391 MiB visible to
++ *              Linux: "Mem: 391124 kB total", swap 0).
++ *  - Flash:    256 MiB SPI-NAND on &spifc (0x10d0f000), U-Boot
++ *              "nand0=spi-nand0", 2 KiB page / 128 B OOB / 128 KiB erase
++ *              (/sys/class/mtd/mtd0/{writesize,oobsize,erasesize}),
++ *              ECC 8 bit per 512 B step (ecc_strength 8 / ecc_step_size 512).
++ *  - Ethernet: 4x 1GbE on the internal GE PHYs at MDIO0 PHY 10..13 -> SMAC0..3
++ *              (live: "PHY addr=10..13 ID=84b9:5032"; lsmod "zx279051"),
++ *              plus 1x 2.5GbE on XMAC0 + UNI SerDes 2500Base-X with a Realtek
++ *              RTL8226B C45 PHY (lsmod "rlt8226b").  The RTL8226B answers as
++ *              id 0x00000000 on MDIO1 PHY1 because its OEM reset/power GPIO
++ *              is not described anywhere in the vendor tree, so the 2.5G port
++ *              stays down until that line is identified (see docs).
++ *              U-Boot/OEM netdev order eth0..eth4, all bridged into br0.
++ *  - Optical:  EPON BOSA, Semtech GN28L96 on the optical I2C bus
++ *              (/tagparam/bob_GN28L96_epon.bin, /userconfig/bobdefault_epon.bin,
++ *              /kmodule/{GN28L96,optical,epondrv,zte_xeaspon}.ko; the OEM loads
++ *              epondrv, not gpondrv, and /proc/pon/upmode = 16).
++ *              This unit is a 1G EPON ONT: /etc/config/pon defaults to
++ *              mode=epon (see the board uci-defaults).  It does NOT speak
++ *              GPON, so leaving mode=gpon keeps it stuck below O5.
++ *  - Wi-Fi:    MediaTek MT7916 x2, one endpoint on each PCIe root complex
++ *              (0000:01:00.0 Gen2 @0x15200000, 0001:01:00.0 Gen1
++ *              @0x15202000, see the OEM live device tree).  Factory
++ *              calibration lives in the read-only "wlan" partition
++ *              (/wlan/caldata, 640 KiB).  ZWRT has no ZX279133 PCIe host
++ *              driver upstream yet, so this DTS does not claim &pcie0/1
++ *              and the radios stay off until that work lands.
++ *  - FTTR:     downstream mini-OLT block is exposed by the OEM kernel as
++ *              netdev "mini-olt" (same as G7615AV5).  No upstream driver.
++ *  - VoIP:     dsp_dev/voip_codec/kudp modules, TDM @0x14f07000 in the OEM
++ *              DT.  Not described here (no upstream driver).
++ *
++ * FLASH LAYOUT (deliberately non-destructive):
++ *
++ * U-Boot keeps the OEM single-image chainloader: env "bootcmd=zxboot",
++ * "versioninfo=... 0x1700000 0x00 0x83 0x83 0x5c0000", i.e. the active OEM
++ * system lives at 0x01700000 (5.75 MiB kernel) with a JFFS2 rootfs at
++ * 0x01cc0000, and the standby OEM image sits in the 48 MiB "kernel2" window
++ * at 0x04700000.  The G7615V2 therefore has NO blank slot to borrow: this
++ * port takes the *standby* 48 MiB kernel2 window and leaves the running OEM
++ * system, U-Boot, factory calibration and the OEM framework untouched, so
++ * "bootcmd ...; zxboot" always has a working OEM system to fall back to.
++ *
++ *   0x00000000..0x0027ffff  2.5 MiB  u-boot              (read-only, code)
++ *   0x00280000..0x002fffff  512 KiB  u-boot-env          (writable env block @+0)
++ *   0x00300000..0x004fffff  2 MiB    others              (read-only)
++ *   0x00500000..0x006fffff  2 MiB    parameter tags      (read-only)
++ *   0x00700000..0x008fffff  2 MiB    wlan                (read-only, MT7916 EEPROM)
++ *   0x00900000..0x010fffff  8 MiB    usercfg             (read-only)
++ *   0x01100000..0x016fffff  6 MiB    dbus                (read-only)
++ *   0x01700000..0x046fffff 48 MiB    oem_kernel1         (read-only, running OEM)
++ *   0x04700000..0x056fffff 16 MiB    kernel              (ZWRT FIT)
++ *   0x05700000..0x076fffff 32 MiB    ubi                 (rootfs + overlay)
++ *   0x07700000..0x086fffff 16 MiB    oem_framework       (read-only)
++ *   0x08700000..0x096fffff 16 MiB    oem_framework1      (read-only)
++ *   0x09700000..0x0fefffff 104 MiB   oem_plugin_data     (read-only)
++ *   (0x0ff00000..0x0fffffff is the final erase block / NAND BBT tail)
++ *
++ * U-Boot boots this FIT with an added environment chain; see
++ * tools/g7615v2/g7615v2_mk_env.py and docs/INSTALL_G7615V2_ZH.md.
++ */
++/dts-v1/;
++
++#include <dt-bindings/gpio/gpio.h>
++#include "zx279133-xgpon-onu.dtsi"
++
++/ {
++	model = "ZTE ZXHN G7615V2";
++	compatible = "zte,g7615v2", "zte,zx279133";
++
++	reserved-memory {
++		/* OEM cmdline patch=9ff70000: EL3 monitor / PSCI resident
++		 * region, identical to F7005MV3 and G7615AV5. */
++		secmon_reserved: buffer@9ff70000 {
++			reg = <0x0 0x9ff70000 0x0 0x00090000>;
++			no-map;
++		};
++	};
++};
++
++/*
++ * OEM CPUFreq tops out at 1.0 GHz on this board
++ * (/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_frequencies reports
++ * 500000 688000 900000 1000000), so drop the higher OPPs the SoC template
++ * still offers.
++ */
++&cpu_opp_table {
++	opp-1100000000 {
++		status = "disabled";
++	};
++
++	opp-1200000000 {
++		status = "disabled";
++	};
++
++	opp-1300000000 {
++		status = "disabled";
++	};
++
++	opp-1400000000 {
++		status = "disabled";
++	};
++};
++
++/*
++ * OEM "pwm_pins" group is p0-8/p0-9/p0-12/p0-13 and channel 1 drives the
++ * vcc0v8_a53 CPU regulator (OEM regulator@cpu: pwms = <&pwm 1 0x640 0>).
++ * The SoC template only lists three pads; add p0-12 so the third PWM output
++ * keeps the OEM mux.
++ */
++&pwm_pins {
++	pins = "p0-8", "p0-9", "p0-12", "p0-13";
++};
++
++/*
++ * Wi-Fi: two MediaTek PCIe functions share the MT7916 combo (OEM lspci:
++ * 0000:01:00.0 = 14c3:790a on the Gen2 root complex, 0001:01:00.0 =
++ * 14c3:7906 on the Gen1 root complex).  Both are bound by kmod-mt7915e.
++ *
++ * Calibration: the OEM keeps it in the read-only "wlan" partition and the
++ * mt7916 efuse on these ONUs is not usable, so the driver falls back to
++ * /lib/firmware/mediatek/mt7916_eeprom.bin, which this port ships from the
++ * subtarget base-files (extracted from /wlan/caldata, padded to 4096 B).
++ */
++&pcie0 {
++	/* The ZX279133 PCIe host driver still hangs this board during probe;
++	 * see docs/VERIFY_G7615V2.md section 11 before enabling. */
++	status = "disabled";
++
++	pcie@0,0 {
++		reg = <0x0000 0 0 0 0>;
++		#address-cells = <3>;
++		#size-cells = <2>;
++		ranges;
++
++		wifi@0,0 {
++			compatible = "mediatek,mt76";
++			reg = <0x0000 0 0 0 0>;
++		};
++	};
++};
++
++&pcie1 {
++	status = "disabled";
++
++	pcie@0,0 {
++		reg = <0x0000 0 0 0 0>;
++		#address-cells = <3>;
++		#size-cells = <2>;
++		ranges;
++
++		wifi@0,0 {
++			compatible = "mediatek,mt76";
++			reg = <0x0000 0 0 0 0>;
++		};
++	};
++};
++
++/*
++ * The RTL8226B 2.5G PHY never answers on MDIO0 PHY1 (the four internal GE
++ * PHYs own addresses 10..13), and on MDIO1 PHY1 it reads back as
++ * 0x00000000, i.e. the chip is held in reset or unpowered.  The OEM drives
++ * that line from tables inside rlt8226b.ko/bspdriver.ko rather than from DT,
++ * so this board leaves the reset/power line to a future fix instead of
++ * guessing a GPIO that could disturb the optical path.
++ */
++&mdio0 {
++	status = "okay";
++
++	/* Internal GE PHYs answer at MDIO0 10..13 (kernel: "PHY addr=10..13
++	 * ID=84b9:5032") and drive the four 1GbE RJ45 ports.  The external
++	 * 2.5G PHY is not on MDIO0 (probe at PHY1 reports it missing). */
++	phy10: ethernet-phy@a {
++		compatible = "ethernet-phy-ieee802.3-c22";
++		reg = <0xa>;
++	};
++};
++
++/* Candidate bus for the RTL8226B 2.5G PHY: the OEM loads rlt8226b.ko, and
++ * MDIO0 is fully occupied by the four internal GE PHYs.  With no reset/power
++ * GPIO claimed the PHY currently answers as id 0x00000000, i.e. it is held
++ * off; the 2.5G port therefore stays down until that line is identified. */
++&mdio1 {
++	status = "okay";
++
++	rtl8221b: ethernet-phy@1 {
++		compatible = "ethernet-phy-ieee802.3-c45";
++		reg = <0x1>;
++	};
++};
++
++&nppt {
++	/* XMAC0 + UNI SerDes: the 2.5G port. */
++	label = "lan5";
++	phy-handle = <&rtl8221b>;
++};
++
++&direct_ge_ports {
++	/* SMAC0..3 on the internal GE PHYs = the four 1GbE RJ45 ports. */
++	port@0 {
++		reg = <0>;
++		phy-handle = <&phy10>;
++		phy-mode = "gmii";
++		label = "lan1";
++	};
++
++	port@1 {
++		label = "lan2";
++	};
++
++	port@2 {
++		label = "lan3";
++	};
++
++	port@3 {
++		label = "lan4";
++	};
++};
++
++/*
++ * Optical BOSA GN28L96: the OEM driver drives TX power-down and signal
++ * detect entirely from its own bspdriver/optical tables, and the OEM device
++ * tree does not describe either line as a GPIO.  Until the exact pads are
++ * confirmed on a live fibre (see docs), leave both optional GPIOs unclaimed
++ * so the PON driver never toggles an unrelated pin.  Once verified, add:
++ *	txp-gpios  = <&gpioX n GPIO_ACTIVE_LOW>;   (laser TX power / burst)
++ *	opsd-gpios = <&gpioX n GPIO_ACTIVE_HIGH>;  (BOSA signal detect)
++ */
++&pon_port {
++	/delete-property/ txp-gpios;
++	/delete-property/ opsd-gpios;
++};
++
++/*
++ * SPI-NAND on the ZX279133 SFC.  pinctrl state name must be "active": the
++ * SFC driver selects it only after the boot-mode strap (0x10e10170[1:0]==3)
++ * confirms SPI-NAND, because spifc_pins share pads with the parallel NAND
++ * controller.  Geometry matches G7615AV5/F7005MV3 (2 KiB page, 128 KiB PEB).
++ */
++&spifc {
++	pinctrl-names = "active";
++	pinctrl-0 = <&spifc_pins>;
++	spi-max-frequency = <50000000>;
++	status = "okay";
++
++	flash@0 {
++		compatible = "spi-nand";
++		reg = <0>;
++		partitions-only;
++		spi-max-frequency = <50000000>;
++		spi-tx-bus-width = <1>;
++		spi-rx-bus-width = <1>;
++
++		partitions {
++			compatible = "fixed-partitions";
++			#address-cells = <1>;
++			#size-cells = <1>;
++
++			/* U-Boot code lives in the first 2.5 MiB of the OEM
++			 * "u-boot" partition; the environment block occupies the
++			 * single 128 KiB erase block at +0x280000 (OEM env starts
++			 * with a CRC32 followed by baudrate=115200/bootcmd=zxboot
++			 * and a 0x20000-byte env area). */
++			partition@0 {
++				label = "u-boot";
++				reg = <0x00000000 0x00280000>;
++				read-only;
++			};
++
++			partition@280000 {
++				label = "u-boot-env";
++				reg = <0x00280000 0x00080000>;
++			};
++
++			partition@300000 {
++				label = "others";
++				reg = <0x00300000 0x00200000>;
++				read-only;
++			};
++
++			partition@500000 {
++				label = "parameter tags";
++				reg = <0x00500000 0x00200000>;
++				read-only;
++			};
++
++			/* MT7916 factory calibration; never write this. */
++			partition@700000 {
++				label = "wlan";
++				reg = <0x00700000 0x00200000>;
++				read-only;
++			};
++
++			partition@900000 {
++				label = "usercfg";
++				reg = <0x00900000 0x00800000>;
++				read-only;
++			};
++
++			partition@1100000 {
++				label = "dbus";
++				reg = <0x01100000 0x00600000>;
++				read-only;
++			};
++
++			/* Running OEM system (kernel + JFFS2 rootfs1).  This is
++			 * the target of U-Boot's "zxboot" fallback; keep it. */
++			partition@1700000 {
++				label = "oem_kernel1";
++				reg = <0x01700000 0x03000000>;
++				read-only;
++			};
++
++			/* Bare FIT built by ZWRT (DEVICE_DTS_CONFIG = config-1).
++			 * U-Boot reads it with:
++			 *   nand read 0x88000000 0x4700000 0x1000000
++			 *   bootm 0x88000000#config-1 */
++			partition@4700000 {
++				label = "kernel";
++				reg = <0x04700000 0x01000000>;
++			};
++
++			/* ubi0:rootfs (SquashFS) + ubi0:rootfs_data, written by
++			 * sysupgrade through CI_KERNPART/CI_UBIPART. */
++			partition@5700000 {
++				compatible = "linux,ubi";
++				label = "ubi";
++				reg = <0x05700000 0x02000000>;
++			};
++
++			partition@7700000 {
++				label = "oem_framework";
++				reg = <0x07700000 0x01000000>;
++				read-only;
++			};
++
++			partition@8700000 {
++				label = "oem_framework1";
++				reg = <0x08700000 0x01000000>;
++				read-only;
++			};
++
++			partition@9700000 {
++				label = "oem_plugin_data";
++				reg = <0x09700000 0x06800000>;
++				read-only;
++			};
++		};
++	};
++};
+\ No newline at end of file
+diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133.dtsi b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133.dtsi
+old mode 100644
+new mode 100755
+index 6bdc43d..7ef5fc5
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133.dtsi
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133.dtsi
+@@ -393,6 +393,75 @@
+ 			status = "disabled";
+ 		};
+ 
++		/*
++		 * PCIe root complexes (OEM register maps).  The ZX279133 clock
++		 * framework has no PCIe gate, so the driver enables the two
++		 * TOPCRM gates (@0x10e1003c bits 0/1) through the "top" syscon
++		 * region instead.
++		 */
++		pcie_syscon: syscon@10e00000 {
++			compatible = "zte,zx279133-pcie-syscon", "syscon";
++			reg = <0x0 0x10e00000 0x0 0x50>;
++		};
++
++		pcie0: pcie@15200000 {
++			compatible = "zte,zx279133-pcie";
++			device_type = "pci";
++			reg = <0x0 0x15200000 0x0 0x2000>,
++			      <0x0 0x15204000 0x0 0x1000>,
++			      <0x0 0x1f000000 0x0 0x400000>,
++			      <0x0 0x2f800000 0x0 0x800000>,
++			      <0x0 0x00600060 0x0 0x4>,
++			      <0x0 0x10e10000 0x0 0x10000>;
++			reg-names = "csr", "phy", "dbi", "config", "spimode", "top";
++			zte,sysctrl = <&pcie_syscon>;
++			#address-cells = <3>;
++			#size-cells = <2>;
++			#interrupt-cells = <1>;
++			linux,pci-domain = <0>;
++			bus-range = <0x00 0xff>;
++			ranges = <0x02000000 0x0 0x20000000 0x0 0x20000000 0x0 0x0f000000>;
++			dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x20000000>;
++			dma-coherent;
++			interrupts = <GIC_SPI 105 IRQ_TYPE_LEVEL_HIGH>;
++			interrupt-names = "link-down";
++			interrupt-map-mask = <0 0 0 7>;
++			interrupt-map = <0 0 0 1 &gic 0 0 GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>,
++					<0 0 0 2 &gic 0 0 GIC_SPI 112 IRQ_TYPE_LEVEL_HIGH>,
++					<0 0 0 3 &gic 0 0 GIC_SPI 111 IRQ_TYPE_LEVEL_HIGH>,
++					<0 0 0 4 &gic 0 0 GIC_SPI 110 IRQ_TYPE_LEVEL_HIGH>;
++			status = "disabled";
++		};
++
++		pcie1: pcie@15202000 {
++			compatible = "zte,zx279133-pcie";
++			device_type = "pci";
++			reg = <0x0 0x15202000 0x0 0x2000>,
++			      <0x0 0x15204000 0x0 0x1000>,
++			      <0x0 0x1f400000 0x0 0x400000>,
++			      <0x0 0x3f800000 0x0 0x800000>,
++			      <0x0 0x0060006c 0x0 0x4>,
++			      <0x0 0x10e10000 0x0 0x10000>;
++			reg-names = "csr", "phy", "dbi", "config", "spimode", "top";
++			zte,sysctrl = <&pcie_syscon>;
++			#address-cells = <3>;
++			#size-cells = <2>;
++			#interrupt-cells = <1>;
++			linux,pci-domain = <1>;
++			bus-range = <0x00 0xff>;
++			ranges = <0x02000000 0x0 0x30000000 0x0 0x30000000 0x0 0x0f000000>;
++			dma-ranges = <0x42000000 0x0 0x80000000 0x0 0x80000000 0x0 0x20000000>;
++			dma-coherent;
++			interrupts = <GIC_SPI 156 IRQ_TYPE_LEVEL_HIGH>;
++			interrupt-names = "link-down";
++			interrupt-map-mask = <0 0 0 7>;
++			interrupt-map = <0 0 0 1 &gic 0 0 GIC_SPI 164 IRQ_TYPE_LEVEL_HIGH>,
++					<0 0 0 2 &gic 0 0 GIC_SPI 163 IRQ_TYPE_LEVEL_HIGH>,
++					<0 0 0 3 &gic 0 0 GIC_SPI 162 IRQ_TYPE_LEVEL_HIGH>,
++					<0 0 0 4 &gic 0 0 GIC_SPI 161 IRQ_TYPE_LEVEL_HIGH>;
++			status = "disabled";
++		};
++
+ 		lsp1_clk: clock-controller@14f00000 {
+ 			compatible = "zte,zx279133-lsp1-clk";
+ 			reg = <0x0 0x14f00000 0x0 0x100>;
+diff --git a/target/linux/zte/files/drivers/pci/controller/pcie-zx279133.c b/target/linux/zte/files/drivers/pci/controller/pcie-zx279133.c
+new file mode 100755
+index 0000000..defc8bb
+--- /dev/null
++++ b/target/linux/zte/files/drivers/pci/controller/pcie-zx279133.c
+@@ -0,0 +1,955 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * ZTE ZXIC ZX279133 PCIe Root Complex host controller driver
++ *
++ * Implements the ZX279133 port-0 x2 Gen2 Root Complex initialization sequence,
++ * Synopsys DWC outbound iATU (region 0 fixed MMIO, region 1 serialized CFG0/CFG1)
++ * with preserved inbound coherent DMA configuration, and legacy INTx routing.
++ */
++
++#include <linux/bitops.h>
++#include <linux/clk.h>
++#include <linux/delay.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/mfd/syscon.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_pci.h>
++#include <linux/pci.h>
++#include <linux/pinctrl/consumer.h>
++#include <linux/platform_device.h>
++#include <linux/debugfs.h>
++#include <linux/uaccess.h>
++#include <linux/regmap.h>
++#include <linux/reset.h>
++#include <linux/spinlock.h>
++
++/* Shared syscon (0x10e00000) offsets */
++#define ZX_SYS_MSI_STATUS		0x00
++#define ZX_SYS_PCIE_CFG0		0x40
++#define ZX_SYS_PCIE_CFG1		0x48
++
++/* CSR (0x15200000) offsets */
++#define ZX_CSR_LINK_CTRL		0x1008
++#define ZX_CSR_PHY_CLK_STAT		0x10cc
++#define ZX_CSR_LINK_UP			0x1100
++#define ZX_CSR_LTSSM_STATE		0x1108
++
++#define ZX_CSR_LINK_CTRL_EN		BIT(11)
++#define ZX_CSR_PHY_CLK_BUSY_MASK	0xc000
++#define ZX_CSR_LINK_UP_BIT		BIT(0)
++
++/* Spimode (0x00600060) bits */
++#define ZX_SPIMODE_PCIE0_EN		0x000c0000
++
++/* TOPCRM (@0x10e10000) clock gates for pcie_pclk / pcie_cci_aclk */
++#define ZX_TOP_PCIE_GATE_CTRL	0x3c
++#define ZX_TOP_PCIE_GATE_BITS	(BIT(0) | BIT(1))
++#define ZX_TOP_PCIE_RESET_CTRL	0x60	/* TOP reset controller */
++#define ZX_TOP_PCIE_RESET_BIT	BIT(6)	/* ZX279133_TOP_RESET_PCIE0 */
++
++/* DBI (0x1f000000) standard & Synopsys port-logic offsets */
++#define ZX_DBI_CMD_STATUS		0x004
++#define ZX_DBI_CLASS_CODE		0x00a
++#define ZX_DBI_BAR0			0x010
++#define ZX_DBI_BAR1			0x014
++#define ZX_DBI_BUS_NUM			0x018
++#define ZX_DBI_INT_LINE			0x03c
++#define ZX_DBI_MSI_CAP			0x050
++#define ZX_DBI_MSI_ADDR_LO		0x054
++#define ZX_DBI_MSI_ADDR_HI		0x058
++#define ZX_DBI_MSI_DATA			0x05c
++#define ZX_DBI_MSI_MASK			0x060
++#define ZX_DBI_LINK_CTRL_STAT		0x080
++#define ZX_DBI_LINK_CTRL2		0x0a0
++#define ZX_DBI_ERR_COR_MASK		0x154
++#define ZX_DBI_PORT_FORCE		0x708
++#define ZX_DBI_PORT_LINK_CTRL		0x710
++#define ZX_DBI_GEN2_CTRL		0x80c
++#define ZX_DBI_MSI_CTRL_ADDR		0x820
++#define ZX_DBI_MSI_CTRL_UPPER		0x824
++#define ZX_DBI_MSI_CTRL_INT0_EN		0x828
++#define ZX_DBI_MSI_CTRL_INT0_MASK	0x82c
++#define ZX_DBI_MISC_CONTROL_1		0x8bc
++#define ZX_DBI_GEN3_RELATED_OFF		0x890
++#define ZX_DBI_GEN3_EQ_CTRL		0x8a8
++#define ZX_DBI_COHERENCY_CTRL		0x8c4
++
++/* Viewport iATU registers */
++#define ZX_IATU_VIEWPORT		0x900
++#define ZX_IATU_REGION_CTRL1		0x904
++#define ZX_IATU_REGION_CTRL2		0x908
++#define ZX_IATU_LOWER_BASE		0x90c
++#define ZX_IATU_UPPER_BASE		0x910
++#define ZX_IATU_LIMIT			0x914
++#define ZX_IATU_LOWER_TARGET		0x918
++#define ZX_IATU_UPPER_TARGET		0x91c
++
++/* Unrolled iATU base & relative offsets */
++#define ZX_IATU_UNROLL_BASE		0x300000
++#define ZX_IATU_UNROLL_STRIDE		0x200
++#define ZX_IATU_UNR_CTRL1		0x00
++#define ZX_IATU_UNR_CTRL2		0x04
++#define ZX_IATU_UNR_LOWER_BASE		0x08
++#define ZX_IATU_UNR_UPPER_BASE		0x0c
++#define ZX_IATU_UNR_LIMIT		0x10
++#define ZX_IATU_UNR_LOWER_TARGET	0x14
++#define ZX_IATU_UNR_UPPER_TARGET	0x18
++
++#define ZX_IATU_ENABLE			BIT(31)
++#define ZX_IATU_TYPE_MEM		0x0
++#define ZX_IATU_TYPE_CFG0		0x4
++#define ZX_IATU_TYPE_CFG1		0x5
++
++#define ZX_IATU_INDEX_MEM		0
++#define ZX_IATU_INDEX_CFG		1
++
++struct zx279133_phy_reg {
++	u16 offset;
++	u32 value;
++};
++
++/*
++ * Port-0 two-lane Gen2 PHY initialization sequence recovered from live
++ * ZX279133 G100S-17N3 (more-lanes-flags = 1). Preserves write ordering
++ * including late rewrites to 0x11c and 0x2e0.
++ */
++static const struct zx279133_phy_reg zx279133_phy_init_2lane[] = {
++	{ 0x000, 0x7ffff0f0 },
++	{ 0x174, 0x00752752 },
++	{ 0x338, 0x00752752 },
++	{ 0x17c, 0x00643643 },
++	{ 0x340, 0x00643643 },
++	{ 0x00c, 0x00080016 },
++	{ 0x1cc, 0x00080016 },
++	{ 0x11c, 0x60000d10 },
++	{ 0x0a4, 0x183e0000 },
++	{ 0x0b4, 0x0000d009 },
++	{ 0x15c, 0x07d55000 },
++	{ 0x160, 0x030e3f00 },
++	{ 0x168, 0x102a5880 },
++	{ 0x16c, 0x0000000b },
++	{ 0x180, 0x01970377 },
++	{ 0x184, 0x00190287 },
++	{ 0x188, 0x00190028 },
++	{ 0x2e0, 0x00000d10 },
++	{ 0x2e4, 0x08310142 },
++	{ 0x30c, 0x0222000c },
++	{ 0x320, 0x07d55000 },
++	{ 0x324, 0x030e3f00 },
++	{ 0x32c, 0x102c5880 },
++	{ 0x330, 0x0000000b },
++	{ 0x344, 0x01970377 },
++	{ 0x348, 0x00190287 },
++	{ 0x34c, 0x00190028 },
++	{ 0x264, 0x183e0000 },
++	{ 0x274, 0x0000d009 },
++	{ 0x290, 0x07000000 },
++	{ 0x2a4, 0x00005034 },
++	{ 0x124, 0x00c21407 },
++	{ 0x11c, 0x60000d00 },
++	{ 0x128, 0x017c0010 },
++	{ 0x2e8, 0x00c21407 },
++	{ 0x2e0, 0x20400d00 },
++	{ 0x2ec, 0x017c0010 },
++};
++
++struct zx279133_pcie {
++	struct device *dev;
++	void __iomem *csr;
++	void __iomem *phy;
++	void __iomem *dbi;
++	void __iomem *cfg0_base;
++	void __iomem *cfg1_base;
++	void __iomem *spimode;
++	void __iomem *top;
++	u32 spimode_enable;
++	struct regmap *sysctrl;
++	struct reset_control *reset;
++	struct clk *pclk;
++	struct clk *cci_clk;
++	struct pinctrl *pinctrl;
++	struct pinctrl_state *pin_pcie;
++	phys_addr_t cfg0_phys;
++	phys_addr_t cfg1_phys;
++	resource_size_t cfg0_size;
++	resource_size_t cfg1_size;
++	u64 mem_cpu_base;
++	u64 mem_pci_base;
++	u64 mem_size;
++	u8 root_bus_nr;
++	bool iatu_unroll;
++	raw_spinlock_t conf_lock;
++};
++
++static inline bool zx279133_pcie_link_up(struct zx279133_pcie *pcie)
++{
++	return !!(readl(pcie->csr + ZX_CSR_LINK_UP) & ZX_CSR_LINK_UP_BIT);
++}
++
++static int zx279133_pcie_prog_outbound_atu(struct zx279133_pcie *pcie,
++					   u32 index, u32 type,
++					   u64 cpu_addr, u64 pci_addr,
++					   u64 size)
++{
++	u32 limit = lower_32_bits(cpu_addr + size - 1);
++	u32 retries;
++
++	if (!size)
++		return -EINVAL;
++
++	if (pcie->iatu_unroll) {
++		void __iomem *base = pcie->dbi + ZX_IATU_UNROLL_BASE +
++				     ((u64)index * ZX_IATU_UNROLL_STRIDE);
++
++		writel(lower_32_bits(cpu_addr), base + ZX_IATU_UNR_LOWER_BASE);
++		writel(upper_32_bits(cpu_addr), base + ZX_IATU_UNR_UPPER_BASE);
++		writel(limit, base + ZX_IATU_UNR_LIMIT);
++		writel(lower_32_bits(pci_addr), base + ZX_IATU_UNR_LOWER_TARGET);
++		writel(upper_32_bits(pci_addr), base + ZX_IATU_UNR_UPPER_TARGET);
++		writel(type, base + ZX_IATU_UNR_CTRL1);
++		writel(ZX_IATU_ENABLE, base + ZX_IATU_UNR_CTRL2);
++
++		/* Atomic-safe poll up to ~45 ms (matches vendor 5 x 9 ms ceiling). */
++		for (retries = 0; retries < 4500; retries++) {
++			if (readl(base + ZX_IATU_UNR_CTRL2) & ZX_IATU_ENABLE)
++				return 0;
++			udelay(10);
++		}
++	} else {
++		writel(index, pcie->dbi + ZX_IATU_VIEWPORT);
++		writel(lower_32_bits(cpu_addr), pcie->dbi + ZX_IATU_LOWER_BASE);
++		writel(upper_32_bits(cpu_addr), pcie->dbi + ZX_IATU_UPPER_BASE);
++		writel(limit, pcie->dbi + ZX_IATU_LIMIT);
++		writel(lower_32_bits(pci_addr), pcie->dbi + ZX_IATU_LOWER_TARGET);
++		writel(upper_32_bits(pci_addr), pcie->dbi + ZX_IATU_UPPER_TARGET);
++		writel(type, pcie->dbi + ZX_IATU_REGION_CTRL1);
++		writel(ZX_IATU_ENABLE, pcie->dbi + ZX_IATU_REGION_CTRL2);
++
++		for (retries = 0; retries < 4500; retries++) {
++			if (readl(pcie->dbi + ZX_IATU_REGION_CTRL2) & ZX_IATU_ENABLE)
++				return 0;
++			udelay(10);
++		}
++	}
++
++	dev_err_ratelimited(pcie->dev,
++			    "outbound iATU region %u (type %u) enable timed out\n",
++			    index, type);
++	return -ETIMEDOUT;
++}
++
++static int zx279133_pcie_rd_conf(struct pci_bus *bus, unsigned int devfn,
++				 int where, int size, u32 *val)
++{
++	struct zx279133_pcie *pcie = bus->sysdata;
++	unsigned long flags;
++	void __iomem *addr;
++	int ret = PCIBIOS_SUCCESSFUL;
++
++	if (where < 0 || where >= 0x1000 || (where & (size - 1))) {
++		*val = 0;
++		return PCIBIOS_BAD_REGISTER_NUMBER;
++	}
++
++	raw_spin_lock_irqsave(&pcie->conf_lock, flags);
++
++	if (bus->number == pcie->root_bus_nr) {
++		if (devfn != 0) {
++			*val = ~0U;
++			ret = PCIBIOS_DEVICE_NOT_FOUND;
++			goto out_unlock;
++		}
++		addr = pcie->dbi + where;
++	} else {
++		u64 bdf, phys;
++		resource_size_t cfg_sz;
++		u32 type;
++
++		if (!zx279133_pcie_link_up(pcie)) {
++			*val = ~0U;
++			ret = PCIBIOS_DEVICE_NOT_FOUND;
++			goto out_unlock;
++		}
++		if (bus->number == pcie->root_bus_nr + 1 && PCI_SLOT(devfn) > 0) {
++			*val = ~0U;
++			ret = PCIBIOS_DEVICE_NOT_FOUND;
++			goto out_unlock;
++		}
++
++		bdf = ((u64)bus->number << 24) |
++		      ((u64)PCI_SLOT(devfn) << 19) |
++		      ((u64)PCI_FUNC(devfn) << 16);
++
++		if (bus->number == pcie->root_bus_nr + 1) {
++			type = ZX_IATU_TYPE_CFG0;
++			phys = pcie->cfg0_phys;
++			cfg_sz = pcie->cfg0_size;
++			addr = pcie->cfg0_base + where;
++		} else {
++			type = ZX_IATU_TYPE_CFG1;
++			phys = pcie->cfg1_phys;
++			cfg_sz = pcie->cfg1_size;
++			addr = pcie->cfg1_base + where;
++		}
++
++		if (zx279133_pcie_prog_outbound_atu(pcie, ZX_IATU_INDEX_CFG,
++						    type, phys, bdf, cfg_sz)) {
++			*val = ~0U;
++			ret = PCIBIOS_SET_FAILED;
++			goto out_unlock;
++		}
++	}
++
++	switch (size) {
++	case 1:
++		*val = readb(addr);
++		break;
++	case 2:
++		*val = readw(addr);
++		break;
++	case 4:
++		*val = readl(addr);
++		break;
++	default:
++		*val = 0;
++		ret = PCIBIOS_BAD_REGISTER_NUMBER;
++		break;
++	}
++
++out_unlock:
++	raw_spin_unlock_irqrestore(&pcie->conf_lock, flags);
++	return ret;
++}
++
++static int zx279133_pcie_wr_conf(struct pci_bus *bus, unsigned int devfn,
++				 int where, int size, u32 val)
++{
++	struct zx279133_pcie *pcie = bus->sysdata;
++	unsigned long flags;
++	void __iomem *addr;
++	int ret = PCIBIOS_SUCCESSFUL;
++
++	if (where < 0 || where >= 0x1000 || (where & (size - 1)))
++		return PCIBIOS_BAD_REGISTER_NUMBER;
++
++	raw_spin_lock_irqsave(&pcie->conf_lock, flags);
++
++	if (bus->number == pcie->root_bus_nr) {
++		if (devfn != 0) {
++			ret = PCIBIOS_DEVICE_NOT_FOUND;
++			goto out_unlock;
++		}
++		addr = pcie->dbi + where;
++	} else {
++		u64 bdf, phys;
++		resource_size_t cfg_sz;
++		u32 type;
++
++		if (!zx279133_pcie_link_up(pcie)) {
++			ret = PCIBIOS_DEVICE_NOT_FOUND;
++			goto out_unlock;
++		}
++		if (bus->number == pcie->root_bus_nr + 1 && PCI_SLOT(devfn) > 0) {
++			ret = PCIBIOS_DEVICE_NOT_FOUND;
++			goto out_unlock;
++		}
++
++		bdf = ((u64)bus->number << 24) |
++		      ((u64)PCI_SLOT(devfn) << 19) |
++		      ((u64)PCI_FUNC(devfn) << 16);
++
++		if (bus->number == pcie->root_bus_nr + 1) {
++			type = ZX_IATU_TYPE_CFG0;
++			phys = pcie->cfg0_phys;
++			cfg_sz = pcie->cfg0_size;
++			addr = pcie->cfg0_base + where;
++		} else {
++			type = ZX_IATU_TYPE_CFG1;
++			phys = pcie->cfg1_phys;
++			cfg_sz = pcie->cfg1_size;
++			addr = pcie->cfg1_base + where;
++		}
++
++		if (zx279133_pcie_prog_outbound_atu(pcie, ZX_IATU_INDEX_CFG,
++						    type, phys, bdf, cfg_sz)) {
++			ret = PCIBIOS_SET_FAILED;
++			goto out_unlock;
++		}
++	}
++
++	switch (size) {
++	case 1:
++		writeb(val, addr);
++		break;
++	case 2:
++		writew(val, addr);
++		break;
++	case 4:
++		writel(val, addr);
++		break;
++	default:
++		ret = PCIBIOS_BAD_REGISTER_NUMBER;
++		break;
++	}
++
++out_unlock:
++	raw_spin_unlock_irqrestore(&pcie->conf_lock, flags);
++	return ret;
++}
++
++static struct pci_ops zx279133_pcie_ops = {
++	.read = zx279133_pcie_rd_conf,
++	.write = zx279133_pcie_wr_conf,
++};
++
++static int zx279133_pcie_controller_setup(struct zx279133_pcie *pcie)
++{
++	u32 val;
++	int i, ret;
++
++	/*
++	 * The PCIe clock gates live in TOPCRM (+0x3c): bit 0 = pcie_pclk,
++	 * bit 1 = pcie_cci_aclk, 1 = enabled (OEM reads back 0x73 with the
++	 * USB gates as well).  They must be on before the first PHY/CSR
++	 * access, otherwise the AXI transaction never completes and the CPU
++	 * hangs -- which is exactly how the first bring-up attempt died.
++	 */
++	if (pcie->top) {
++		val = readl(pcie->top + ZX_TOP_PCIE_GATE_CTRL);
++		writel(val | ZX_TOP_PCIE_GATE_BITS,
++		       pcie->top + ZX_TOP_PCIE_GATE_CTRL);
++		dev_info(pcie->dev, "PCIe clock gates 0x%08x -> 0x%08x\n",
++			 val, readl(pcie->top + ZX_TOP_PCIE_GATE_CTRL));
++	}
++
++	/*
++	 * The G100S reference pulls the controller out of reset through the
++	 * TOP reset controller (id 6); this tree has no driver for that node,
++	 * so do it here: bit 6 of TOPCRM+0x60 is the PCIe0 reset.
++	 */
++	if (pcie->top) {
++		val = readl(pcie->top + ZX_TOP_PCIE_RESET_CTRL);
++		writel(val | ZX_TOP_PCIE_RESET_BIT,
++		       pcie->top + ZX_TOP_PCIE_RESET_CTRL);
++		udelay(500);
++		writel(val & ~ZX_TOP_PCIE_RESET_BIT,
++		       pcie->top + ZX_TOP_PCIE_RESET_CTRL);
++		udelay(500);
++		dev_info(pcie->dev, "PCIe0 reset cycled (top+0x60 0x%08x -> 0x%08x)\n",
++			 val, readl(pcie->top + ZX_TOP_PCIE_RESET_CTRL));
++	}
++
++	ret = regmap_update_bits(pcie->sysctrl, ZX_SYS_PCIE_CFG0, BIT(0), 0);
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pcie->sysctrl, ZX_SYS_PCIE_CFG1, BIT(0), 0);
++	if (ret)
++		return ret;
++
++	ret = pcie->pin_pcie ?
++		pinctrl_select_state(pcie->pinctrl, pcie->pin_pcie) : 0;
++	if (ret)
++		return dev_err_probe(pcie->dev, ret,
++				     "failed to select pcie pinctrl\n");
++
++	ret = reset_control_assert(pcie->reset);
++	if (ret)
++		return ret;
++	udelay(500);
++
++	ret = reset_control_deassert(pcie->reset);
++	if (ret)
++		return ret;
++	udelay(500);
++
++	for (i = 0; i < ARRAY_SIZE(zx279133_phy_init_2lane); i++)
++		writel(zx279133_phy_init_2lane[i].value,
++		       pcie->phy + zx279133_phy_init_2lane[i].offset);
++
++	val = readl(pcie->phy + 0x000);
++	writel(val | 0x00000808, pcie->phy + 0x000);
++	msleep(10);
++
++	val = readl(pcie->phy + 0x000);
++	writel(val | 0x00000707, pcie->phy + 0x000);
++	msleep(500);
++
++	for (i = 0; i < 21; i++) {
++		val = readl(pcie->csr + ZX_CSR_PHY_CLK_STAT);
++		if ((val & ZX_CSR_PHY_CLK_BUSY_MASK) == 0)
++			break;
++		if (i + 1 < 21)
++			msleep(10);
++	}
++	if ((val & ZX_CSR_PHY_CLK_BUSY_MASK) != 0) {
++		dev_err(pcie->dev,
++			"PCIe PHY clock lock timeout (CSR+0x10cc=%#x)\n", val);
++		return -ETIMEDOUT;
++	}
++
++	ret = regmap_update_bits(pcie->sysctrl, ZX_SYS_PCIE_CFG0, BIT(0), BIT(0));
++	if (ret)
++		return ret;
++	ret = regmap_update_bits(pcie->sysctrl, ZX_SYS_PCIE_CFG1, BIT(0), BIT(0));
++	if (ret)
++		return ret;
++
++	return 0;
++}
++
++static int zx279133_pcie_irqs_set(struct zx279133_pcie *pcie)
++{
++	u32 val, t, u;
++	int ret;
++
++	ret = regmap_write(pcie->sysctrl, ZX_SYS_MSI_STATUS, 0xffffffff);
++	if (ret)
++		return ret;
++
++	val = readl(pcie->dbi + ZX_DBI_MSI_CAP);
++	writel(val | 0x00800000, pcie->dbi + ZX_DBI_MSI_CAP);
++
++	t = readl(pcie->dbi + ZX_DBI_MSI_CAP);
++	t &= 0xff8fffff;
++	writel(t, pcie->dbi + ZX_DBI_MSI_CAP);
++	writel(t | 0x00500000, pcie->dbi + ZX_DBI_MSI_CAP);
++
++	u = readl(pcie->dbi + ZX_DBI_MSI_CAP);
++	u &= 0xfff1ffff;
++	writel(u, pcie->dbi + ZX_DBI_MSI_CAP);
++	writel(u | 0x000a0000, pcie->dbi + ZX_DBI_MSI_CAP);
++
++	val = readl(pcie->dbi + ZX_DBI_MSI_CAP);
++	writel(val | 0x00010000, pcie->dbi + ZX_DBI_MSI_CAP);
++
++	writel(0x10e00000, pcie->dbi + ZX_DBI_MSI_ADDR_LO);
++	writel(0x00000000, pcie->dbi + ZX_DBI_MSI_ADDR_HI);
++	writel(0x00000001, pcie->dbi + ZX_DBI_MSI_DATA);
++	writel(0x00000000, pcie->dbi + ZX_DBI_MSI_MASK);
++
++	writel(0x10e00000, pcie->dbi + ZX_DBI_MSI_CTRL_ADDR);
++	writel(0x00000000, pcie->dbi + ZX_DBI_MSI_CTRL_UPPER);
++	writel(0xffffffff, pcie->dbi + ZX_DBI_MSI_CTRL_INT0_EN);
++	writel(0x00000000, pcie->dbi + ZX_DBI_MSI_CTRL_INT0_MASK);
++
++	return 0;
++}
++
++static int zx279133_pcie_setup_rc(struct zx279133_pcie *pcie)
++{
++	u32 val;
++	int ret;
++
++	/* Configure x2 Gen2 link width & target speed */
++	val = readl(pcie->dbi + ZX_DBI_PORT_LINK_CTRL);
++	writel((val & 0xffc0ffff) | 0x00030000, pcie->dbi + ZX_DBI_PORT_LINK_CTRL);
++
++	val = readl(pcie->dbi + ZX_DBI_GEN2_CTRL);
++	writel((val & 0xffffe0ff) | 0x00000200, pcie->dbi + ZX_DBI_GEN2_CTRL);
++
++	val = readl(pcie->dbi + ZX_DBI_LINK_CTRL2);
++	writel((val & 0xfffffff0) | 0x00000002, pcie->dbi + ZX_DBI_LINK_CTRL2);
++
++	writel(0x00400004, pcie->dbi + ZX_DBI_PORT_FORCE);
++
++	val = readl(pcie->dbi + ZX_DBI_GEN3_EQ_CTRL);
++	writel((val & 0xff0000ff) | 0x00002200, pcie->dbi + ZX_DBI_GEN3_EQ_CTRL);
++
++	/* Setup RC BARs, interrupt pin, bus numbers, and bus mastering */
++	writel(0x00000004, pcie->dbi + ZX_DBI_BAR0);
++	writel(0x00000000, pcie->dbi + ZX_DBI_BAR1);
++	writel(readl(pcie->dbi + ZX_DBI_MISC_CONTROL_1) | BIT(0),
++	       pcie->dbi + ZX_DBI_MISC_CONTROL_1);
++
++	val = readl(pcie->dbi + ZX_DBI_INT_LINE);
++	writel((val & 0xffff00ff) | 0x00000100, pcie->dbi + ZX_DBI_INT_LINE);
++
++	val = readl(pcie->dbi + ZX_DBI_BUS_NUM);
++	writel((val & 0xff000000) | 0x00ff0100, pcie->dbi + ZX_DBI_BUS_NUM);
++
++	writew(0x0107, pcie->dbi + ZX_DBI_CMD_STATUS);
++
++	/* Detect iATU register layout and configure region 0 for MMIO */
++	pcie->iatu_unroll = (readl(pcie->dbi + ZX_IATU_VIEWPORT) == 0xffffffff);
++	ret = zx279133_pcie_prog_outbound_atu(pcie, ZX_IATU_INDEX_MEM,
++					      ZX_IATU_TYPE_MEM,
++					      pcie->mem_cpu_base,
++					      pcie->mem_pci_base,
++					      pcie->mem_size);
++	if (ret)
++		return ret;
++
++	/* Set PCI-to-PCI bridge class code and trigger link training */
++	writel(0x00000000, pcie->dbi + ZX_DBI_BAR0);
++	writel(readl(pcie->dbi + ZX_DBI_MISC_CONTROL_1) | BIT(0),
++	       pcie->dbi + ZX_DBI_MISC_CONTROL_1);
++	writew(0x0604, pcie->dbi + ZX_DBI_CLASS_CODE);
++
++	writel(readl(pcie->dbi + ZX_DBI_GEN2_CTRL) | 0x00020000,
++	       pcie->dbi + ZX_DBI_GEN2_CTRL);
++
++	writel(readl(pcie->dbi + ZX_DBI_GEN3_RELATED_OFF) & ~0x00010000,
++	       pcie->dbi + ZX_DBI_GEN3_RELATED_OFF);
++	msleep(10);
++
++	writel(0xff52ff52, pcie->dbi + ZX_DBI_ERR_COR_MASK);
++
++	writel(readl(pcie->dbi + ZX_DBI_COHERENCY_CTRL) & ~0x000000ff,
++	       pcie->dbi + ZX_DBI_COHERENCY_CTRL);
++	msleep(100);
++
++	writel(readl(pcie->dbi + ZX_DBI_MISC_CONTROL_1) & ~BIT(0),
++	       pcie->dbi + ZX_DBI_MISC_CONTROL_1);
++
++	writel(readl(pcie->csr + ZX_CSR_LINK_CTRL) | ZX_CSR_LINK_CTRL_EN,
++	       pcie->csr + ZX_CSR_LINK_CTRL);
++	msleep(200);
++
++	/* Port 0 enables 0x000c0000, port 1 uses 0x03000000 (OEM
++	 * straps at 0x600060 / 0x60006c), so take it from DT. */
++	of_property_read_u32(pcie->dev->of_node, "zte,spimode-enable",
++			     &pcie->spimode_enable);
++	writel(readl(pcie->spimode) | pcie->spimode_enable,
++	       pcie->spimode);
++	msleep(100);
++
++	return 0;
++}
++
++static int zx279133_pcie_wait_for_link(struct zx279133_pcie *pcie)
++{
++	u32 ltssm, link_stat;
++	int i;
++
++	for (i = 0; i < 10; i++) {
++		if (zx279133_pcie_link_up(pcie)) {
++			ltssm = readl(pcie->csr + ZX_CSR_LTSSM_STATE);
++			link_stat = readl(pcie->dbi + ZX_DBI_LINK_CTRL_STAT);
++			dev_info(pcie->dev,
++				 "PCIe link up (iatu=%s, ltssm=%#x, link_stat=%#x)\n",
++				 pcie->iatu_unroll ? "unroll" : "viewport",
++				 ltssm, link_stat);
++			return 0;
++		}
++		if (i + 1 < 10)
++			msleep(200);
++	}
++
++	ltssm = readl(pcie->csr + ZX_CSR_LTSSM_STATE);
++	dev_err(pcie->dev, "PCIe link training timed out (ltssm=%#x)\n", ltssm);
++	return -ETIMEDOUT;
++}
++
++static irqreturn_t zx279133_pcie_linkdown_irq(int irq, void *data)
++{
++	struct zx279133_pcie *pcie = data;
++
++	dev_warn_ratelimited(pcie->dev,
++			     "PCIe link-down IRQ (link=%u, ltssm=%#x)\n",
++			     zx279133_pcie_link_up(pcie),
++			     readl(pcie->csr + ZX_CSR_LTSSM_STATE));
++	return IRQ_HANDLED;
++}
++
++
++/* ---------------------------------------------------------------------------
++ * Manual bring-up / register window (debug aid, not part of normal operation)
++ * ------------------------------------------------------------------------- */
++#define ZX_DBG_BUF	512
++
++static struct dentry *zx_dbg_dir;
++static char zx_dbg_buf[ZX_DBG_BUF];
++static DEFINE_MUTEX(zx_dbg_lock);
++static struct zx279133_pcie *zx_dbg_pcie;
++
++static void __iomem *zx_dbg_area(struct zx279133_pcie *pcie, const char *name)
++{
++	if (!strcmp(name, "csr"))
++		return pcie->csr;
++	if (!strcmp(name, "phy"))
++		return pcie->phy;
++	if (!strcmp(name, "dbi"))
++		return pcie->dbi;
++	if (!strcmp(name, "top"))
++		return pcie->top;
++	return NULL;
++}
++
++static ssize_t zx_dbg_read(struct file *f, char __user *ubuf, size_t len,
++			   loff_t *off)
++{
++	return simple_read_from_buffer(ubuf, len, off, zx_dbg_buf,
++				       strnlen(zx_dbg_buf, ZX_DBG_BUF));
++}
++
++static ssize_t zx_dbg_write(struct file *f, const char __user *ubuf,
++			    size_t len, loff_t *off)
++{
++	char cmd[128] = {};
++	char area[8] = {};
++	unsigned long o = 0, v = 0;
++	void __iomem *base;
++	int n;
++
++	if (len >= sizeof(cmd))
++		len = sizeof(cmd) - 1;
++	if (copy_from_user(cmd, ubuf, len))
++		return -EFAULT;
++	cmd[len] = '\0';
++
++	mutex_lock(&zx_dbg_lock);
++	if (!zx_dbg_pcie) {
++		n = snprintf(zx_dbg_buf, ZX_DBG_BUF, "no device\n");
++		goto out;
++	}
++
++	if (cmd[0] == 'g' || cmd[0] == 'G') {
++		u32 before = 0, after = 0;
++
++		if (zx_dbg_pcie->top) {
++			before = readl(zx_dbg_pcie->top + ZX_TOP_PCIE_GATE_CTRL);
++			writel(before | ZX_TOP_PCIE_GATE_BITS,
++			       zx_dbg_pcie->top + ZX_TOP_PCIE_GATE_CTRL);
++			after = readl(zx_dbg_pcie->top + ZX_TOP_PCIE_GATE_CTRL);
++		}
++		n = snprintf(zx_dbg_buf, ZX_DBG_BUF,
++			     "gate 0x%08x -> 0x%08x\n", before, after);
++		goto out;
++	}
++
++	if (cmd[0] == 'l' || cmd[0] == 'L') {
++		u32 up = readl(zx_dbg_pcie->csr + 0x1100);
++		u32 ltssm = readl(zx_dbg_pcie->csr + 0x1108);
++		u32 clk = readl(zx_dbg_pcie->csr + 0x10cc);
++
++		n = snprintf(zx_dbg_buf, ZX_DBG_BUF,
++			     "linkup=%u ltssm=0x%08x phyclk=0x%08x\n",
++			     up & 1, ltssm, clk);
++		goto out;
++	}
++
++	if (sscanf(cmd, "r %7s %lx", area, &o) == 2) {
++		base = zx_dbg_area(zx_dbg_pcie, area);
++		if (!base) {
++			n = snprintf(zx_dbg_buf, ZX_DBG_BUF, "bad area %s\n", area);
++			goto out;
++		}
++		v = readl(base + o);
++		n = snprintf(zx_dbg_buf, ZX_DBG_BUF, "r %s[0x%lx]=0x%08lx\n",
++			     area, o, v);
++		goto out;
++	}
++
++	if (sscanf(cmd, "w %7s %lx %lx", area, &o, &v) == 3) {
++		base = zx_dbg_area(zx_dbg_pcie, area);
++		if (!base) {
++			n = snprintf(zx_dbg_buf, ZX_DBG_BUF, "bad area %s\n", area);
++			goto out;
++		}
++		writel((u32)v, base + o);
++		n = snprintf(zx_dbg_buf, ZX_DBG_BUF, "w %s[0x%lx]=0x%08lx\n",
++			     area, o, v);
++		goto out;
++	}
++
++	n = snprintf(zx_dbg_buf, ZX_DBG_BUF, "usage: r|w area off [val] | g | l\n");
++out:
++	mutex_unlock(&zx_dbg_lock);
++	return n < 0 ? n : len;
++}
++
++static const struct file_operations zx_dbg_fops = {
++	.read = zx_dbg_read,
++	.write = zx_dbg_write,
++	.open = simple_open,
++	.llseek = default_llseek,
++};
++
++static void zx_dbg_register(struct zx279133_pcie *pcie, struct device *dev)
++{
++	zx_dbg_pcie = pcie;
++	zx_dbg_dir = debugfs_create_dir("zx_pcie", NULL);
++	if (!zx_dbg_dir)
++		return;
++	debugfs_create_file("reg", 0600, zx_dbg_dir, pcie, &zx_dbg_fops);
++	dev_info(dev, "manual bring-up: registers at debugfs zx_pcie/reg\n");
++}
++
++static int zx279133_pcie_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct pci_host_bridge *bridge;
++	struct zx279133_pcie *pcie;
++	struct resource_entry *win;
++	struct resource *cfg_res;
++	int irq, ret;
++
++	bridge = devm_pci_alloc_host_bridge(dev, sizeof(*pcie));
++	if (!bridge)
++		return -ENOMEM;
++
++	pcie = pci_host_bridge_priv(bridge);
++	pcie->dev = dev;
++	pcie->spimode_enable = ZX_SPIMODE_PCIE0_EN;
++	pcie->spimode_enable = ZX_SPIMODE_PCIE0_EN;
++	raw_spin_lock_init(&pcie->conf_lock);
++	platform_set_drvdata(pdev, pcie);
++
++	pcie->csr = devm_platform_ioremap_resource_byname(pdev, "csr");
++	if (IS_ERR(pcie->csr))
++		return PTR_ERR(pcie->csr);
++
++	pcie->phy = devm_platform_ioremap_resource_byname(pdev, "phy");
++	if (IS_ERR(pcie->phy))
++		return PTR_ERR(pcie->phy);
++
++	pcie->dbi = devm_platform_ioremap_resource_byname(pdev, "dbi");
++	if (IS_ERR(pcie->dbi))
++		return PTR_ERR(pcie->dbi);
++
++	pcie->spimode = devm_platform_ioremap_resource_byname(pdev, "spimode");
++	if (IS_ERR(pcie->spimode))
++		return PTR_ERR(pcie->spimode);
++
++	/* Optional TOP syscon: this SoC's clock framework has no PCIe gate, so
++	 * both gates (TOPCRM +0x3c, bits 0/1 = pcie_pclk / pcie_cci_aclk) are
++	 * enabled here instead, as the vendor kernel does. */
++	pcie->top = devm_platform_ioremap_resource_byname(pdev, "top");
++	if (IS_ERR(pcie->top))
++		pcie->top = NULL;
++
++	/* Manual bring-up: map everything, expose the registers, and leave the
++	 * controller untouched so the init sequence can be replayed over SSH. */
++	if (of_property_read_bool(dev->of_node, "zte,bringup-manual")) {
++		zx_dbg_register(pcie, dev);
++		return 0;
++	}
++
++	cfg_res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "config");
++	if (!cfg_res || resource_size(cfg_res) < 0x800000)
++		return dev_err_probe(dev, -EINVAL,
++				     "missing or undersized config resource\n");
++
++	/* 8 MiB window split into CFG0/CFG1, as on the G100S reference board.
++	 * (0x2f000000 is the MSI doorbell window, not config space.) */
++	pcie->cfg0_size = resource_size(cfg_res) / 2;
++	pcie->cfg1_size = resource_size(cfg_res) - pcie->cfg0_size;
++	pcie->cfg0_phys = cfg_res->start;
++	pcie->cfg1_phys = cfg_res->start + pcie->cfg0_size;
++
++	pcie->cfg0_base = devm_ioremap_resource(dev, cfg_res);
++	if (IS_ERR(pcie->cfg0_base))
++		return PTR_ERR(pcie->cfg0_base);
++	pcie->cfg1_base = pcie->cfg0_base + pcie->cfg0_size;
++
++	pcie->sysctrl = syscon_regmap_lookup_by_phandle(dev->of_node,
++							"zte,sysctrl");
++	if (IS_ERR(pcie->sysctrl))
++		return dev_err_probe(dev, PTR_ERR(pcie->sysctrl),
++				     "failed to get zte,sysctrl regmap\n");
++
++	pcie->pclk = devm_clk_get_optional_enabled(dev, "pclk");
++	if (IS_ERR(pcie->pclk))
++		return dev_err_probe(dev, PTR_ERR(pcie->pclk),
++				     "failed to enable pclk\n");
++
++	pcie->cci_clk = devm_clk_get_optional_enabled(dev, "cci");
++	if (IS_ERR(pcie->cci_clk))
++		return dev_err_probe(dev, PTR_ERR(pcie->cci_clk),
++				     "failed to enable cci clock\n");
++
++	pcie->reset = devm_reset_control_get_optional_exclusive(dev, "pcie");
++	if (IS_ERR(pcie->reset))
++		return dev_err_probe(dev, PTR_ERR(pcie->reset),
++				     "failed to get pcie reset\n");
++
++	/*
++	 * The ZX279133 PCIe lanes use their default pad function and the SoC
++	 * pinctrl driver has no "pcie" function, so pinctrl is optional here.
++	 */
++	pcie->pinctrl = devm_pinctrl_get(dev);
++	if (!IS_ERR(pcie->pinctrl)) {
++		pcie->pin_pcie = pinctrl_lookup_state(pcie->pinctrl, "pcie");
++		if (IS_ERR(pcie->pin_pcie))
++			pcie->pin_pcie = NULL;
++	} else {
++		pcie->pinctrl = NULL;
++		pcie->pin_pcie = NULL;
++	}
++
++	resource_list_for_each_entry(win, &bridge->windows) {
++		switch (resource_type(win->res)) {
++		case IORESOURCE_MEM:
++			pcie->mem_cpu_base = win->res->start;
++			pcie->mem_pci_base = win->res->start - win->offset;
++			pcie->mem_size = resource_size(win->res);
++			break;
++		case IORESOURCE_BUS:
++			pcie->root_bus_nr = win->res->start;
++			break;
++		default:
++			break;
++		}
++	}
++
++	if (!pcie->mem_size)
++		return dev_err_probe(dev, -EINVAL,
++				     "missing PCIe outbound MEM window\n");
++
++	ret = zx279133_pcie_controller_setup(pcie);
++	if (ret)
++		return ret;
++
++	ret = zx279133_pcie_irqs_set(pcie);
++	if (ret)
++		return ret;
++
++	ret = zx279133_pcie_setup_rc(pcie);
++	if (ret)
++		return ret;
++
++	ret = zx279133_pcie_wait_for_link(pcie);
++	if (ret)
++		return ret;
++
++	bridge->sysdata = pcie;
++	bridge->ops = &zx279133_pcie_ops;
++	bridge->map_irq = of_irq_parse_and_map_pci;
++	bridge->swizzle_irq = pci_common_swizzle;
++
++	ret = pci_host_probe(bridge);
++	if (ret)
++		return ret;
++
++	irq = platform_get_irq_byname_optional(pdev, "link-down");
++	if (irq > 0) {
++		ret = devm_request_irq(dev, irq, zx279133_pcie_linkdown_irq,
++				       0, "zx279133-pcie-linkdown", pcie);
++		if (ret)
++			dev_warn(dev, "failed to request link-down IRQ %d: %d\n",
++				 irq, ret);
++	}
++
++	return 0;
++}
++
++static const struct of_device_id zx279133_pcie_of_match[] = {
++	{ .compatible = "zte,zx279133-pcie" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, zx279133_pcie_of_match);
++
++static struct platform_driver zx279133_pcie_driver = {
++	.probe = zx279133_pcie_probe,
++	.driver = {
++		.name = "zx279133-pcie",
++		.of_match_table = zx279133_pcie_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(zx279133_pcie_driver);
++
++MODULE_DESCRIPTION("ZTE ZX279133 PCIe host controller driver");
++MODULE_LICENSE("GPL");
+diff --git a/target/linux/zte/image/pon-onus.mk b/target/linux/zte/image/pon-onus.mk
+old mode 100644
+new mode 100755
+index e1656ba..a91fd11
+--- a/target/linux/zte/image/pon-onus.mk
++++ b/target/linux/zte/image/pon-onus.mk
+@@ -126,3 +126,31 @@ define Device/zte_g7615av5
+   SUPPORTED_DEVICES += zte,g7615av5
+ endef
+ TARGET_DEVICES += zte_g7615av5
++
++# ZTE G7615V2 - ZX279133 (HW V2.0, OEM V3.0.0P1N36), 512 MiB DDR3,
++# 256 MiB SPI-NAND (2 KiB page / 128 KiB PEB), RTL8226B 2.5G at MDIO0 PHY1,
++# 3x internal GE PHY (0xb..0xd), GPON/EPON GN28L96 1G BOSA, MT7916 Wi-Fi on
++# both PCIe root complexes (no ZX279133 PCIe host driver upstream yet), and
++# an FTTR mini-OLT downstream port (no driver).
++#
++# Flash layout is deliberately NON-DESTRUCTIVE: unlike the G7615AV5 profile
++# (which takes over the OEM kernel1 window at 0x1700000), this board keeps the
++# running OEM system intact and instead uses the OEM *standby* 48 MiB
++# "kernel2" window at 0x4700000 for a 16 MiB FIT plus a 32 MiB shared UBI.
++# The OEM bootcmd ("zxboot") therefore still has a bootable OEM system to fall
++# back to; the FIT is chain-loaded through an added U-Boot environment chain
++# (tools/g7615v2/g7615v2_mk_env.py), never by replacing the OEM kernel.
++define Device/zte_g7615v2
++  $(Device/zte-xgpon-onu-nand-ubi)
++  DEVICE_VENDOR := ZTE
++  DEVICE_MODEL := ZXHN G7615V2
++  DEVICE_DTS := zx279133-zte-g7615v2
++  KERNEL_SIZE := 16384k
++  # uboot-envtools drives the bootcmd chain switch (zwrt-boot / fw_setenv).
++  # kmod-mt7915e drives the two MT7906/MT790A PCIe functions; the OEM
++  # calibration is shipped as /lib/firmware/mediatek/mt7916_eeprom.bin from
++  # the subtarget base-files.
++  DEVICE_PACKAGES += uboot-envtools
++  SUPPORTED_DEVICES += zte,g7615v2
++endef
++TARGET_DEVICES += zte_g7615v2
+\ No newline at end of file
+diff --git a/target/linux/zte/patches-7.3/235-pci-zx279133-kconfig.patch b/target/linux/zte/patches-7.3/235-pci-zx279133-kconfig.patch
+new file mode 100755
+index 0000000..1510037
+--- /dev/null
++++ b/target/linux/zte/patches-7.3/235-pci-zx279133-kconfig.patch
+@@ -0,0 +1,34 @@
++Subject: [PATCH] PCI: zte: wire up the ZX279133 PCIe host controller
++
++---
++Subject: [PATCH] PCI: zte: add ZX279133 PCIe host controller driver
++
++---
++--- a/drivers/pci/controller/Kconfig
+++++ b/drivers/pci/controller/Kconfig
++@@ -355,6 +355,15 @@ config PCIE_XILINX_CPM
++ 	  Say 'Y' here if you want kernel support for the
++ 	  Xilinx Versal CPM host bridge.
++ 
+++config PCIE_ZX279133
+++	bool "ZTE ZX279133 PCIe host controller"
+++	depends on OF && (ARM64 || COMPILE_TEST)
+++	depends on PCI
+++	select MFD_SYSCON
+++	help
+++	  Say 'Y' here to enable PCIe root complex host controller support
+++	  for the ZTE ZXIC ZX279133 SoC.
+++
++ source "drivers/pci/controller/cadence/Kconfig"
++ source "drivers/pci/controller/dwc/Kconfig"
++ source "drivers/pci/controller/mobiveil/Kconfig"
++--- a/drivers/pci/controller/Makefile
+++++ b/drivers/pci/controller/Makefile
++@@ -37,6 +37,7 @@ obj-$(CONFIG_PCIE_HISI_ERR) += pcie-hisi-error.o
++ obj-$(CONFIG_PCIE_APPLE) += pcie-apple.o
++ obj-$(CONFIG_PCIE_MT7621) += pcie-mt7621.o
++ obj-$(CONFIG_PCIE_ASPEED) += pcie-aspeed.o
+++obj-$(CONFIG_PCIE_ZX279133) += pcie-zx279133.o
++ 
++ # pcie-hisi.o quirks are needed even without CONFIG_PCIE_DW
++ obj-y				+= dwc/
+diff --git a/target/linux/zte/patches-7.3/236-net-permit-ieee80211-ptr-for-backports.patch b/target/linux/zte/patches-7.3/236-net-permit-ieee80211-ptr-for-backports.patch
+new file mode 100755
+index 0000000..3b3e7f2
+--- /dev/null
++++ b/target/linux/zte/patches-7.3/236-net-permit-ieee80211-ptr-for-backports.patch
+@@ -0,0 +1,37 @@
++Subject: [PATCH] net: permit ieee80211_ptr even with no CFG80211 support
++
++Introduce CONFIG_CFG80211_HEADERS so struct net_device retains
++ieee80211_ptr when in-kernel CFG80211 is disabled in favor of
++out-of-tree backports mac80211/cfg80211 (e.g. mt76 / mt7996e).
++
++--- a/include/linux/netdevice.h
+++++ b/include/linux/netdevice.h
++@@ -2388,7 +2388,7 @@ struct net_device {
++ #if IS_ENABLED(CONFIG_TIPC)
++ 	struct tipc_bearer __rcu *tipc_ptr;
++ #endif
++-#if IS_ENABLED(CONFIG_CFG80211)
+++#if IS_ENABLED(CONFIG_CFG80211_HEADERS)
++ 	struct wireless_dev	*ieee80211_ptr;
++ #endif
++ #if IS_ENABLED(CONFIG_IEEE802154) || IS_ENABLED(CONFIG_6LOWPAN)
++--- a/net/wireless/Kconfig
+++++ b/net/wireless/Kconfig
++@@ -24,6 +24,7 @@ config CFG80211
++ 	# using a different algorithm, though right now they shouldn't
++ 	# (this is here rather than below to allow it to be a module)
++ 	select CRYPTO_SHA256 if CFG80211_USE_KERNEL_REGDB_KEYS
+++	select CFG80211_HEADERS
++ 	help
++ 	  cfg80211 is the Linux wireless LAN (802.11) configuration API.
++ 	  Enable this if you have a wireless device.
++@@ -34,6 +35,9 @@ config CFG80211
++ 
++ 	  When built as a module it will be called cfg80211.
++ 
+++config CFG80211_HEADERS
+++	bool "cfg80211 - headers support"
+++
++ if CFG80211
++ 
++ config NL80211_TESTMODE
+diff --git a/target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm b/target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm
+new file mode 100755
+index 0000000..84fa678
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm
+@@ -0,0 +1,37 @@
++#!/bin/sh /etc/rc.common
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# Re-arm the ZWRT U-Boot chain once userspace is healthy.
++#
++# bootcmd runs "run zwrt_arm1; zxboot"; zwrt_arm1 first rewrites bootcmd to
++# "run zwrt_arm2" and then boots ZWRT.  If this service never runs, the next
++# boot falls back through zwrt_arm2 to the OEM system after one retry.  So a
++# successful boot must restore the first attempt.
++
++START=95
++
++start() {
++	ENV_CFG=/tmp/fw_env.config
++
++	[ -r /proc/mtd ] || return 0
++	grep -qF '"u-boot-env"' /proc/mtd 2>/dev/null || return 0
++	command -v fw_setenv >/dev/null 2>&1 || return 0
++
++	/usr/sbin/zwrt-env-init-cfg "$ENV_CFG" >/dev/null 2>&1 || return 0
++
++	cur="$(fw_printenv -c "$ENV_CFG" -n bootcmd 2>/dev/null)" || return 0
++	case "$cur" in
++	*zwrt_arm2*)
++		fw_setenv -c "$ENV_CFG" bootcmd 'run zwrt_arm1; zxboot' || {
++			logger -t zwrt-boot-confirm "failed to restore bootcmd"
++			return 0
++		}
++		logger -t zwrt-boot-confirm \
++			"healthy (prev='$cur'); restored bootcmd='run zwrt_arm1; zxboot'"
++		echo "zwrt-boot-confirm: healthy, bootcmd re-armed"
++		;;
++	*)
++		logger -t zwrt-boot-confirm "nothing to do (bootcmd='$cur')"
++		;;
++	esac
++}
+\ No newline at end of file
+diff --git a/target/linux/zte/zx279133/base-files/etc/uci-defaults/96-g7615v2-defaults b/target/linux/zte/zx279133/base-files/etc/uci-defaults/96-g7615v2-defaults
+new file mode 100755
+index 0000000..6fdf0f3
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/etc/uci-defaults/96-g7615v2-defaults
+@@ -0,0 +1,25 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# First-boot defaults for the ZTE ZXHN G7615V2.
++# Marker lives in /etc/config/system, which sysupgrade preserves, so later
++# upgrades never undo user choices.
++
++[ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "zte,g7615v2" ] || exit 0
++[ "$(uci -q get system.@system[0].g7615v2_defaults)" = 1 ] && exit 0
++
++# This board carries a 1G EPON BOSA (GN28L96) and no GPON capability: the OEM
++# firmware loads epondrv (not gpondrv) and keeps /tagparam/bob_GN28L96_epon.bin.
++# Default the ZTE PON driver to EPON, otherwise the ONU never reaches O5.
++uci -q get pon.main >/dev/null 2>&1 || uci -q set pon.main=pon
++uci -q set pon.main.mode='epon'
++uci -q set pon.main.ge_ports='4'
++
++# The boot-chain health check restores attempt #1 of the ZWRT U-Boot chain.
++if [ -x /etc/init.d/zwrt-boot-confirm ]; then
++	/etc/init.d/zwrt-boot-confirm enable
++fi
++
++uci -q set system.@system[0].g7615v2_defaults='1'
++uci -q commit
++exit 0
+\ No newline at end of file
+diff --git a/target/linux/zte/zx279133/base-files/lib/firmware/mediatek/mt7916_eeprom.bin b/target/linux/zte/zx279133/base-files/lib/firmware/mediatek/mt7916_eeprom.bin
+new file mode 100755
+index 0000000000000000000000000000000000000000..711d54640b119f2519f5b0ba5c5c557b24d1847a
+GIT binary patch
+literal 4096
+zcmeHHy-LGS6h0ND2u`JSQimd?&JL~t7gJQ4#Jafn019<<syB(DP$)RM`tuMX!p*(6
+zC5xaB-~)6O+!Q>?HEqDw78_fHe23<I=l|Xln#EH9SlBEaq8bI&6M*z>8dGPXdK^~F
+zhGc4bXDxlyxwAS`J3vf>GY4DSPz0EJimBlQ+g#n;T%TRS#g|NQax!Yj1~QpUG$W5#
+z{{hk5A-qs177Kk4En7wSBM0eduFnafrfEtqu>wsgjW8KQpUnC1&swea{QUCL>AbzA
+zQuFh<TxflK470|)`qJzBxGj?U7&kDpf&wTTzZ1xV=XruL@R(qfnzoHrpjk*9XJpo9
+z6g-X%OjB0*n)~HG2|D_uUJqU0m|d?on?ZCS6N0(GId_3r7Pjv)hSwl?1INM7fqjl+
+z8jW7GAB*u#OsUm9&h>wfa(*gM0v=k9bWHlG>iZQ0lyuDpl#I$g0@U(uV5?er4}rFf
+ztGZT30BRZ6H5m`{j35B2Vdx0JdYP~3GEdhG#H6no&g*@7v)Se4(3|LKZNRbtxZwEz
+zC$4A-Jci4K5QGqy#c?KjFGXolK{@3LS6T`(g;Pe+r=Xy}%LdI<+T+QfzKK8Cz+Z0Q
+E6D&@0sQ>@~
+
+literal 0
+HcmV?d00001
+
+diff --git a/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock
+new file mode 100755
+index 0000000..f7f9646
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock
+@@ -0,0 +1,30 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# zwrt-boot-stock - hand the boot chain back to the untouched OEM system.
++#
++# bootcmd=zxboot is the OEM chainloader: on G7615V2 it boots the active OEM
++# kernel at SPI-NAND 0x1700000 with its JFFS2 rootfs.  ZWRT must never touch
++# that window, which is why it is installed into the standby slot instead.
++
++set -eu
++
++ENV_CFG=/tmp/fw_env.config
++
++command -v fw_setenv >/dev/null 2>&1 || {
++	echo "zwrt-boot-stock: uboot-envtools (fw_setenv) is missing" >&2
++	exit 1
++}
++
++/usr/sbin/zwrt-env-init-cfg "$ENV_CFG" >/dev/null
++
++fw_setenv -c "$ENV_CFG" bootcmd zxboot
++
++cur="$(fw_printenv -c "$ENV_CFG" -n bootcmd)"
++[ "$cur" = "zxboot" ] || {
++	echo "zwrt-boot-stock: readback mismatch: bootcmd=$cur" >&2
++	exit 1
++}
++
++echo "zwrt-boot-stock: bootcmd=zxboot (OEM system). Run 'reboot' to switch back."
++echo "Re-arm ZWRT later with 'zwrt-boot-zwrt'."
+\ No newline at end of file
+diff --git a/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt
+new file mode 100755
+index 0000000..b0e5747
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt
+@@ -0,0 +1,79 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# zwrt-boot-zwrt - arm the U-Boot environment chain that boots the ZWRT FIT.
++#
++# The chain is self-healing.  bootcmd always runs one ZWRT attempt and then
++# falls through to the untouched OEM chainloader ("zxboot"):
++#
++#   bootcmd   = run zwrt_arm1; zxboot
++#   zwrt_arm1 = run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot
++#   zwrt_arm2 = run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot
++#   zwrt_try1 = setenv bootcmd run zwrt_arm2
++#   zwrt_try2 = setenv bootcmd zxboot
++#
++# So: attempt #1 arms attempt #2 and boots ZWRT.  If ZWRT never reaches
++# userspace the next boot is attempt #2, which permanently restores
++# bootcmd=zxboot and boots the OEM system after one last ZWRT try.  When ZWRT
++# does reach userspace, /etc/init.d/zwrt-boot-confirm re-arms attempt #1.
++#
++# The load offset/length are derived from the running device tree, so the
++# same script works for any board whose DT keeps the FIT in the "kernel"
++# MTD partition.
++
++set -eu
++
++ENV_CFG=/tmp/fw_env.config
++LOADADDR=0x88000000
++FIT_CONFIG=config-1
++
++mtd_index_by_label() {
++	grep -F "\"$1\"" /proc/mtd 2>/dev/null |
++		sed -n 's/^mtd\([0-9][0-9]*\):.*/\1/p' | head -n 1
++}
++
++command -v fw_setenv >/dev/null 2>&1 || {
++	echo "zwrt-boot-zwrt: uboot-envtools (fw_setenv) is missing" >&2
++	exit 1
++}
++
++/usr/sbin/zwrt-env-init-cfg "$ENV_CFG" >/dev/null
++
++kidx="$(mtd_index_by_label kernel)"
++[ -n "$kidx" ] || {
++	echo "zwrt-boot-zwrt: no \"kernel\" MTD partition" >&2
++	exit 1
++}
++
++koff="$(cat "/sys/class/mtd/mtd$kidx/offset" 2>/dev/null)"
++[ -n "$koff" ] || {
++	echo "zwrt-boot-zwrt: cannot read /sys/class/mtd/mtd$kidx/offset" >&2
++	exit 1
++}
++
++# Read the whole 16 MiB slot: U-Boot has no way to know the FIT length.
++ksize="$(cat "/sys/class/mtd/mtd$kidx/size" 2>/dev/null)"
++[ -n "$ksize" ] || ksize=16777216
++
++load="nand read $LOADADDR $(printf '0x%x' "$koff") $(printf '0x%x' "$ksize")"
++boot="bootm $LOADADDR#$FIT_CONFIG"
++
++fw_setenv -c "$ENV_CFG" -s - <<EOF
++zwrt_load $load
++zwrt_boot $boot
++zwrt_save saveenv
++zwrt_try1 setenv bootcmd run zwrt_arm2
++zwrt_try2 setenv bootcmd zxboot
++zwrt_arm1 run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot
++zwrt_arm2 run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot
++bootcmd run zwrt_arm1; zxboot
++EOF
++
++cur="$(fw_printenv -c "$ENV_CFG" -n bootcmd)"
++[ "$cur" = "run zwrt_arm1; zxboot" ] || {
++	echo "zwrt-boot-zwrt: readback mismatch: bootcmd=$cur" >&2
++	exit 1
++}
++
++echo "zwrt-boot-zwrt: armed ($load; $boot); bootcmd=$cur"
++echo "Run 'reboot' to boot ZWRT.  If it fails twice, U-Boot returns to the OEM system."
+\ No newline at end of file
+diff --git a/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg
+new file mode 100755
+index 0000000..bdb5ee7
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg
+@@ -0,0 +1,31 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# zwrt-env-init-cfg - write an fw_env.config for the ZWRT U-Boot environment.
++#
++# ZTE ZX279133 ONUs keep a single 128 KiB U-Boot environment block inside the
++# OEM "u-boot" area (G7615V2: SPI-NAND offset 0x280000).  Its layout is a
++# plain U-Boot env: u32 CRC32 over bytes [4..0x20000] followed by
++# key=value\0 entries.  The MTD index of that block changes per board/DT
++# revision, so fw_printenv/fw_setenv need a config generated at runtime.
++#
++# Usage: zwrt-env-init-cfg [OUTPUT]     (default /tmp/fw_env.config)
++
++set -eu
++
++OUT="${1:-/tmp/fw_env.config}"
++
++mtd_index_by_label() {
++	grep -F "\"$1\"" /proc/mtd 2>/dev/null |
++		sed -n 's/^mtd\([0-9][0-9]*\):.*/\1/p' | head -n 1
++}
++
++index="$(mtd_index_by_label u-boot-env)"
++if [ -z "$index" ]; then
++	echo "zwrt-env-init-cfg: no \"u-boot-env\" MTD partition on this board" >&2
++	exit 1
++fi
++
++# device            offset  env-size  sector-size
++printf '/dev/mtd%s 0x0 0x20000 0x20000\n' "$index" > "$OUT"
++echo "zwrt-env-init-cfg: /dev/mtd$index -> $OUT"
+\ No newline at end of file
+diff --git a/target/linux/zte/zx279133/config-7.3 b/target/linux/zte/zx279133/config-7.3
+old mode 100644
+new mode 100755
+index a104034..4ea4408
+--- a/target/linux/zte/zx279133/config-7.3
++++ b/target/linux/zte/zx279133/config-7.3
+@@ -1,4 +1,4 @@
+-#
++﻿#
+ # Automatically generated file; DO NOT EDIT.
+ # Linux/arm64 7.3.0 Kernel Configuration
+ #
+@@ -5832,7 +5832,7 @@ CONFIG_CRYPTO_SM4_GENERIC=y
+ # Length-preserving ciphers and modes
+ #
+ # CONFIG_CRYPTO_ADIANTUM is not set
+-CONFIG_CRYPTO_ARC4=m
++CONFIG_CRYPTO_ARC4=y
+ CONFIG_CRYPTO_CHACHA20=y
+ # CONFIG_CRYPTO_CBC is not set
+ CONFIG_CRYPTO_CTR=y
+@@ -5976,7 +5976,7 @@ CONFIG_CRYPTO_LIB_AES_CCM=y
+ CONFIG_CRYPTO_LIB_AES_CTR=y
+ CONFIG_CRYPTO_LIB_AES_ECB=y
+ CONFIG_CRYPTO_LIB_AES_GCM=y
+-CONFIG_CRYPTO_LIB_ARC4=m
++CONFIG_CRYPTO_LIB_ARC4=y
+ CONFIG_CRYPTO_LIB_GF128MUL=y
+ CONFIG_CRYPTO_LIB_CHACHA=y
+ CONFIG_CRYPTO_LIB_CHACHA_ARCH=y
+@@ -6418,3 +6418,5 @@ CONFIG_ARCH_USE_MEMTEST=y
+ 
+ CONFIG_IO_URING_ZCRX=y
+ CONFIG_IO_URING_BPF=y
++# CONFIG_PCIE_ZX279133 is not set
++CONFIG_PCI=y
+diff --git a/tools/g7615v2/g7615v2_mk_env.py b/tools/g7615v2/g7615v2_mk_env.py
+new file mode 100755
+index 0000000..a5f80a0
+--- /dev/null
++++ b/tools/g7615v2/g7615v2_mk_env.py
+@@ -0,0 +1,189 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: GPL-2.0-only
++"""Build/verify the 128 KiB U-Boot environment block of ZTE ZX279133 ONUs.
++
++The OEM U-Boot environment on these boards is a plain U-Boot env inside one
++128 KiB NAND erase block:
++
++    u32  crc32          CRC32 over bytes [4 : 0x20000]
++    ...  key=value\\0    ASCII entries, terminated by a double NUL
++    ...  0x00 padding   up to 0x20000
++
++Verified against a live G7615V2 (SPI-NAND offset 0x280000 inside the OEM
++"u-boot" partition): stored CRC 0x0182a875 == crc32(block[4:]).
++
++The tool never touches the OEM chainloader; it only adds the ZWRT variables
++and rewrites bootcmd so that the OEM "zxboot" run stays as the fallback:
++
++    bootcmd   = run zwrt_arm1; zxboot
++    zwrt_arm1 = run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot
++    zwrt_arm2 = run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot
++    zwrt_try1 = setenv bootcmd run zwrt_arm2
++    zwrt_try2 = setenv bootcmd zxboot
++    zwrt_save = saveenv
++    zwrt_load = nand read <loadaddr> <kernel-offset> <kernel-size>
++    zwrt_boot = bootm <loadaddr>#config-1
++
++Usage:
++  g7615v2_mk_env.py show  env_stock.bin
++  g7615v2_mk_env.py arm   env_stock.bin env_zwrt.bin [--kernel-offset 0x4700000]
++                          [--kernel-size 0x1000000] [--loadaddr 0x88000000]
++                          [--config config-1] [--initramfs]
++  g7615v2_mk_env.py stock env_stock.bin env_stock2.bin
++  g7615v2_mk_env.py make  env_stock.bin out.bin key=value ... -delete-key ...
++"""
++
++import argparse
++import struct
++import sys
++import zlib
++
++ENV_SIZE = 0x20000
++ENV_OFFSET_IN_UBOOT = 0x280000
++
++
++def crc32(data: bytes) -> int:
++    return zlib.crc32(data) & 0xFFFFFFFF
++
++
++def parse_env(blob: bytes):
++    if len(blob) != ENV_SIZE:
++        sys.exit(f"expected a {ENV_SIZE}-byte env block, got {len(blob)}")
++    stored = struct.unpack("<I", blob[:4])[0]
++    calc = crc32(blob[4:])
++    if stored != calc:
++        sys.exit(f"CRC mismatch: stored=0x{stored:08x} calc=0x{calc:08x}")
++    data = blob[4:]
++    end = data.find(b"\x00\x00")
++    if end < 0:
++        sys.exit("unterminated environment")
++    items = []
++    for entry in data[:end].split(b"\x00"):
++        if not entry:
++            continue
++        if b"=" not in entry:
++            sys.exit(f"malformed entry: {entry!r}")
++        k, v = entry.split(b"=", 1)
++        items.append((k.decode("ascii"), v.decode("ascii")))
++    return stored, items
++
++
++def build_env(base_items, updates=None, deletes=()):
++    d = dict(base_items)
++    for k in deletes:
++        d.pop(k, None)
++    for k, v in (updates or {}).items():
++        d[k] = v
++    body = b"\x00".join(f"{k}={v}".encode("ascii") for k, v in sorted(d.items()))
++    body += b"\x00\x00"
++    if len(body) > ENV_SIZE - 4:
++        sys.exit(f"environment overflow ({len(body)} > {ENV_SIZE - 4} bytes)")
++    payload = body + b"\x00" * (ENV_SIZE - 4 - len(body))
++    blob = struct.pack("<I", crc32(payload)) + payload
++    got_crc, got_items = parse_env(blob)
++    if got_crc != struct.unpack("<I", blob[:4])[0] or dict(got_items) != d:
++        sys.exit("internal round-trip verification failed")
++    return blob
++
++
++def write(path, blob):
++    with open(path, "wb") as f:
++        f.write(blob)
++    print(f"wrote {path} ({len(blob)} bytes, CRC32=0x{struct.unpack('<I', blob[:4])[0]:08x})")
++
++
++def zwrt_chain(offset, size, loadaddr, config, initramfs=False, once=False):
++    load = f"nand read {loadaddr} 0x{offset:x} 0x{size:x}"
++    boot = f"bootm {loadaddr}#{config}"
++    if initramfs:
++        boot = f"bootm {loadaddr}#{config}"
++    if once:
++        # Single-shot: disarms bootcmd to the OEM chainloader *before* trying
++        # ZWRT, so one power cycle always recovers the OEM system even if the
++        # kernel boots but userspace never becomes reachable.
++        return {
++            "zwrt_load": load,
++            "zwrt_boot": boot,
++            "zwrt_once": f"setenv bootcmd zxboot; saveenv; run zwrt_load zwrt_boot; zxboot",
++            "bootcmd": "run zwrt_once",
++        }
++    return {
++        "zwrt_load": load,
++        "zwrt_boot": boot,
++        "zwrt_save": "saveenv",
++        "zwrt_try1": "setenv bootcmd run zwrt_arm2",
++        "zwrt_try2": "setenv bootcmd zxboot",
++        "zwrt_arm1": "run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot",
++        "zwrt_arm2": "run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot",
++        "bootcmd": "run zwrt_arm1; zxboot",
++    }
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__,
++                                 formatter_class=argparse.RawDescriptionHelpFormatter)
++    sub = ap.add_subparsers(dest="cmd", required=True)
++
++    p_show = sub.add_parser("show", help="verify and print an env block")
++    p_show.add_argument("blob")
++
++    p_arm = sub.add_parser("arm", help="write the ZWRT boot chain")
++    p_arm.add_argument("blob")
++    p_arm.add_argument("out")
++    p_arm.add_argument("--kernel-offset", type=lambda x: int(x, 0), default=0x4700000)
++    p_arm.add_argument("--kernel-size", type=lambda x: int(x, 0), default=0x1000000)
++    p_arm.add_argument("--loadaddr", default="0x88000000")
++    p_arm.add_argument("--config", default="config-1")
++    p_arm.add_argument("--initramfs", action="store_true",
++                       help="same chain; FIT payload is an initramfs image")
++    p_arm.add_argument("--once", action="store_true",
++                       help="single-shot chain: disarm to zxboot before trying ZWRT")
++
++    p_stock = sub.add_parser("stock", help="restore bootcmd=zxboot")
++    p_stock.add_argument("blob")
++    p_stock.add_argument("out")
++
++    p_make = sub.add_parser("make", help="generic key=value edit")
++    p_make.add_argument("blob")
++    p_make.add_argument("out")
++    p_make.add_argument("pairs", nargs="*", help="key=value, or -key to delete")
++
++    a = ap.parse_args()
++
++    if a.cmd == "show":
++        crc, items = parse_env(open(a.blob, "rb").read())
++        print(f"CRC32 0x{crc:08x}, {len(items)} variables")
++        for k, v in items:
++            print(f"  {k}={v}")
++        return 0
++
++    base = open(a.blob, "rb").read()
++    _, items = parse_env(base)
++
++    if a.cmd == "arm":
++        write(a.out, build_env(items, zwrt_chain(a.kernel_offset, a.kernel_size,
++                                                a.loadaddr, a.config,
++                                                a.initramfs, a.once)))
++        print(f"  load: nand read {a.loadaddr} 0x{a.kernel_offset:x} 0x{a.kernel_size:x}")
++        print(f"  boot: bootm {a.loadaddr}#{a.config}")
++        return 0
++
++    if a.cmd == "stock":
++        write(a.out, build_env(items, {"bootcmd": "zxboot"}))
++        return 0
++
++    updates, deletes = {}, []
++    for pair in a.pairs:
++        if pair.startswith("-"):
++            deletes.append(pair[1:])
++            continue
++        if "=" not in pair:
++            sys.exit(f"expected key=value, got {pair!r}")
++        k, v = pair.split("=", 1)
++        updates[k] = v
++    write(a.out, build_env(items, updates, deletes))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+\ No newline at end of file
+diff --git a/tools/g7615v2/zmm.c b/tools/g7615v2/zmm.c
+new file mode 100755
+index 0000000..2d81298
+--- /dev/null
++++ b/tools/g7615v2/zmm.c
+@@ -0,0 +1,83 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * zmm - tiny physical memory peek/poke for ZX279133 bring-up.
++ *
++ *   zmm r32 <addr> [count]     read 32-bit words
++ *   zmm w32 <addr> <value>     write one 32-bit word
++ */
++#include <fcntl.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++static uint64_t num(const char *s)
++{
++	char *e;
++	uint64_t v = strtoull(s, &e, 0);
++
++	if (e == s || *e) {
++		fprintf(stderr, "bad number: %s\n", s);
++		exit(2);
++	}
++	return v;
++}
++
++int main(int argc, char **argv)
++{
++	long page = sysconf(_SC_PAGESIZE);
++	int fd, n = 1;
++	uint64_t addr, base, val = 0;
++	size_t len;
++	void *map;
++
++	if (argc < 3) {
++		fprintf(stderr, "usage: %s r32 <addr> [count] | w32 <addr> <value>\n", argv[0]);
++		return 2;
++	}
++
++	addr = num(argv[2]);
++	base = addr & ~(uint64_t)(page - 1);
++
++	if (!strcmp(argv[1], "r32")) {
++		if (argc == 4)
++			n = atoi(argv[3]);
++		len = ((addr - base) + (size_t)n * 4 + page - 1) & ~(size_t)(page - 1);
++
++		fd = open("/dev/mem", O_RDONLY | O_SYNC);
++		if (fd < 0) { perror("/dev/mem"); return 1; }
++		map = mmap(NULL, len, PROT_READ, MAP_SHARED, fd, base);
++		if (map == MAP_FAILED) { perror("mmap"); return 1; }
++
++		for (int i = 0; i < n; i++) {
++			uint64_t a = addr + (uint64_t)i * 4;
++			uint32_t v = *(volatile uint32_t *)((char *)map + (a - base));
++
++			printf("0x%08llx = 0x%08x\n", (unsigned long long)a, v);
++		}
++		munmap(map, len);
++		close(fd);
++		return 0;
++	}
++
++	if (!strcmp(argv[1], "w32") && argc == 4) {
++		val = num(argv[3]);
++		len = page;
++
++		fd = open("/dev/mem", O_RDWR | O_SYNC);
++		if (fd < 0) { perror("/dev/mem"); return 1; }
++		map = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, base);
++		if (map == MAP_FAILED) { perror("mmap"); return 1; }
++
++		*(volatile uint32_t *)((char *)map + (addr - base)) = (uint32_t)val;
++		printf("0x%08llx <- 0x%08x\n", (unsigned long long)addr, (uint32_t)val);
++		munmap(map, len);
++		close(fd);
++		return 0;
++	}
++
++	fprintf(stderr, "bad arguments\n");
++	return 2;
++}
+\ No newline at end of file
+diff --git a/tools/g7615v2/zmt.c b/tools/g7615v2/zmt.c
+new file mode 100755
+index 0000000..fb84450
+--- /dev/null
++++ b/tools/g7615v2/zmt.c
+@@ -0,0 +1,346 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * zmt — minimal static MTD helper for flashing ZTE ONUs from the OEM system.
++ *
++ * The OEM BusyBox has no flash_erase/nandwrite/nanddump and its "nand" tool
++ * refuses with "issafemode", so this tool talks straight to the MTD character
++ * device ioctls:
++ *
++ *   zmt erase  <dev> <offset> <length>
++ *   zmt write  <dev> <offset> <file> [length]
++ *   zmt read   <dev> <offset> <length> <file>
++ *   zmt cmp    <dev> <offset> <file>       exit 0 if the device holds the file
++ *   zmt info   <dev>
++ *
++ * Erase rounds the range outwards to the erase block size (like flash_erase).
++ * Write pads the final partial page to the MTD write size, so any file length
++ * works; reads used for verification must therefore be page-rounded too, and
++ * "cmp" only compares the bytes the file provides.
++ */
++#define _GNU_SOURCE
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/ioctl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include <mtd/mtd-user.h>
++
++static unsigned long long str2ll(const char *s)
++{
++	char *end;
++	unsigned long long v = strtoull(s, &end, 0);
++
++	if (end == s || *end) {
++		fprintf(stderr, "invalid number: %s\n", s);
++		exit(2);
++	}
++	return v;
++}
++
++static int open_mtd(const char *path, int flags, struct mtd_info_user *mtd)
++{
++	int fd = open(path, flags);
++
++	if (fd < 0) {
++		perror(path);
++		return -1;
++	}
++	if (ioctl(fd, MEMGETINFO, mtd) < 0) {
++		perror("MEMGETINFO");
++		close(fd);
++		return -1;
++	}
++	return fd;
++}
++
++static int do_info(const char *dev)
++{
++	struct mtd_info_user mtd;
++
++	int fd = open_mtd(dev, O_RDONLY, &mtd);
++
++	if (fd < 0)
++		return 1;
++	printf("%s: type=%u flags=0x%x size=0x%x erasesize=0x%x writesize=0x%x oobsize=0x%x\n",
++	       dev, mtd.type, mtd.flags, mtd.size, mtd.erasesize, mtd.writesize, mtd.oobsize);
++	close(fd);
++	return 0;
++}
++
++static int do_erase(const char *dev, unsigned long off, unsigned long len)
++{
++	struct mtd_info_user mtd;
++	struct erase_info_user ei;
++	unsigned long start, end;
++
++	int fd = open_mtd(dev, O_RDWR, &mtd);
++
++	if (fd < 0)
++		return 1;
++
++	start = off & ~(mtd.erasesize - 1);
++	end = (off + len + mtd.erasesize - 1) & ~(mtd.erasesize - 1);
++	if (end > mtd.size)
++		end = mtd.size;
++
++	printf("erase %s 0x%lx..0x%lx (block 0x%x)\n", dev, start, end, mtd.erasesize);
++	for (unsigned long a = start; a < end; a += mtd.erasesize) {
++		ei.start = a;
++		ei.length = mtd.erasesize;
++		if (ioctl(fd, MEMERASE, &ei) < 0) {
++			fprintf(stderr, "MEMERASE 0x%lx failed: %s\n", a, strerror(errno));
++			close(fd);
++			return 1;
++		}
++	}
++	close(fd);
++	return 0;
++}
++
++static unsigned char *read_file(const char *path, size_t *len)
++{
++	struct stat st;
++	unsigned char *buf;
++	FILE *f;
++
++	if (stat(path, &st) < 0) {
++		perror(path);
++		return NULL;
++	}
++	buf = malloc(st.st_size ? st.st_size : 1);
++	if (!buf) {
++		perror("malloc");
++		return NULL;
++	}
++	f = fopen(path, "rb");
++	if (!f) {
++		perror(path);
++		free(buf);
++		return NULL;
++	}
++	if (fread(buf, 1, st.st_size, f) != (size_t)st.st_size) {
++		fprintf(stderr, "%s: short read\n", path);
++		fclose(f);
++		free(buf);
++		return NULL;
++	}
++	fclose(f);
++	*len = st.st_size;
++	return buf;
++}
++
++static int do_write(const char *dev, unsigned long off, const char *file,
++		    unsigned long long want)
++{
++	struct mtd_info_user mtd;
++	unsigned char *buf;
++	size_t len;
++	size_t padded;
++	int fd;
++
++	buf = read_file(file, &len);
++	if (!buf)
++		return 1;
++	if (want && want < len)
++		len = want;
++
++	fd = open_mtd(dev, O_RDWR, &mtd);
++	if (fd < 0) {
++		free(buf);
++		return 1;
++	}
++
++	padded = (len + mtd.writesize - 1) & ~((size_t)mtd.writesize - 1);
++	if (padded > len) {
++		buf = realloc(buf, padded);
++		if (!buf) {
++			perror("realloc");
++			close(fd);
++			return 1;
++		}
++		memset(buf + len, 0xff, padded - len);
++	}
++
++	printf("write %s @0x%lx: %zu bytes (%zu padded to 0x%x)\n",
++	       dev, off, len, padded, mtd.writesize);
++	if (lseek(fd, off, SEEK_SET) < 0) {
++		perror("lseek");
++		close(fd);
++		free(buf);
++		return 1;
++	}
++	if (write(fd, buf, padded) != (ssize_t)padded) {
++		perror("write");
++		close(fd);
++		free(buf);
++		return 1;
++	}
++	close(fd);
++	free(buf);
++	return 0;
++}
++
++static int do_read(const char *dev, unsigned long off, unsigned long len,
++		   const char *file)
++{
++	struct mtd_info_user mtd;
++	unsigned char *buf;
++	FILE *f;
++	int fd;
++
++	fd = open_mtd(dev, O_RDONLY, &mtd);
++	if (fd < 0)
++		return 1;
++
++	buf = malloc(len);
++	if (!buf) {
++		perror("malloc");
++		close(fd);
++		return 1;
++	}
++	if (lseek(fd, off, SEEK_SET) < 0) {
++		perror("lseek");
++		close(fd);
++		free(buf);
++		return 1;
++	}
++	if (read(fd, buf, len) != (ssize_t)len) {
++		perror("read");
++		close(fd);
++		free(buf);
++		return 1;
++	}
++	close(fd);
++
++	f = fopen(file, "wb");
++	if (!f) {
++		perror(file);
++		free(buf);
++		return 1;
++	}
++	fwrite(buf, 1, len, f);
++	fclose(f);
++	free(buf);
++	return 0;
++}
++
++static int do_cmp(const char *dev, unsigned long off, const char *file)
++{
++	struct mtd_info_user mtd;
++	unsigned char *expect, *actual;
++	size_t len;
++	size_t padded;
++	int fd, rc = 0;
++
++	expect = read_file(file, &len);
++	if (!expect)
++		return 1;
++
++	fd = open_mtd(dev, O_RDONLY, &mtd);
++	if (fd < 0) {
++		free(expect);
++		return 1;
++	}
++	padded = (len + mtd.writesize - 1) & ~((size_t)mtd.writesize - 1);
++	actual = malloc(padded);
++	if (!actual) {
++		perror("malloc");
++		close(fd);
++		free(expect);
++		return 1;
++	}
++	if (lseek(fd, off, SEEK_SET) < 0 || read(fd, actual, padded) != (ssize_t)padded) {
++		perror("read");
++		close(fd);
++		free(actual);
++		free(expect);
++		return 1;
++	}
++	close(fd);
++
++	for (size_t i = 0; i < len; i++) {
++		if (expect[i] != actual[i]) {
++			fprintf(stderr, "MISMATCH @0x%lx: flash 0x%02x != file 0x%02x\n",
++				off + i, actual[i], expect[i]);
++			rc = 1;
++			break;
++		}
++	}
++	if (!rc)
++		printf("CMP_OK %s @0x%lx (%zu bytes identical)\n", dev, off, len);
++
++	free(actual);
++	free(expect);
++	return rc;
++}
++
++static int do_badblocks(const char *dev, unsigned long off, unsigned long len)
++{
++	struct mtd_info_user mtd;
++	unsigned long start, end;
++	int fd, bad = 0, rc = 0;
++
++	fd = open_mtd(dev, O_RDONLY, &mtd);
++	if (fd < 0)
++		return 1;
++
++	start = off & ~(mtd.erasesize - 1);
++	end = (off + len + mtd.erasesize - 1) & ~(mtd.erasesize - 1);
++	if (end > mtd.size)
++		end = mtd.size;
++
++	for (unsigned long a = start; a < end; a += mtd.erasesize) {
++		/* MEMGETBADBLOCK takes the block offset as a signed long */
++		int r = ioctl(fd, MEMGETBADBLOCK, &(long long){ a });
++
++		if (r < 0) {
++			fprintf(stderr, "MEMGETBADBLOCK 0x%lx failed: %s\n", a, strerror(errno));
++			rc = 1;
++			break;
++		}
++		if (r > 0) {
++			printf("BAD  0x%08lx (block %lu)\n", a, a / mtd.erasesize);
++			bad++;
++		}
++	}
++	close(fd);
++	if (!rc)
++		printf("%s 0x%lx..0x%lx: %d bad block(s) of %lu\n", dev, start, end, bad,
++		       (end - start) / mtd.erasesize);
++	return rc;
++}
++
++int main(int argc, char **argv)
++{
++	if (argc < 3) {
++		fprintf(stderr,
++			"usage: %s info <dev>\n"
++			"       %s badblocks <dev> <offset> <length>\n"
++			"       %s erase <dev> <offset> <length>\n"
++			"       %s write <dev> <offset> <file> [length]\n"
++			"       %s read  <dev> <offset> <length> <file>\n"
++			"       %s cmp   <dev> <offset> <file>\n", argv[0], argv[0], argv[0],
++			argv[0], argv[0], argv[0]);
++		return 2;
++	}
++
++	if (!strcmp(argv[1], "info") && argc == 3)
++		return do_info(argv[2]);
++	if (!strcmp(argv[1], "badblocks") && argc == 5)
++		return do_badblocks(argv[2], str2ll(argv[3]), str2ll(argv[4]));
++	if (!strcmp(argv[1], "erase") && argc == 5)
++		return do_erase(argv[2], str2ll(argv[3]), str2ll(argv[4]));
++	if (!strcmp(argv[1], "write") && (argc == 5 || argc == 6))
++		return do_write(argv[2], str2ll(argv[3]), argv[4],
++				argc == 6 ? str2ll(argv[5]) : 0);
++	if (!strcmp(argv[1], "read") && argc == 6)
++		return do_read(argv[2], str2ll(argv[3]), str2ll(argv[4]), argv[5]);
++	if (!strcmp(argv[1], "cmp") && argc == 5)
++		return do_cmp(argv[2], str2ll(argv[3]), argv[4]);
++
++	fprintf(stderr, "bad arguments\n");
++	return 2;
++}
+\ No newline at end of file
+diff --git a/tools/g7615v2/zxpcidbg/Makefile b/tools/g7615v2/zxpcidbg/Makefile
+new file mode 100755
+index 0000000..bf8b176
+--- /dev/null
++++ b/tools/g7615v2/zxpcidbg/Makefile
+@@ -0,0 +1 @@
++obj-m += zxpcidbg.o
+\ No newline at end of file
+diff --git a/tools/g7615v2/zxpcidbg/zxpcidbg.c b/tools/g7615v2/zxpcidbg/zxpcidbg.c
+new file mode 100755
+index 0000000..9603663
+--- /dev/null
++++ b/tools/g7615v2/zxpcidbg/zxpcidbg.c
+@@ -0,0 +1,273 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * zxpcidbg - out-of-tree register probe for the ZX279133 PCIe block.
++ *
++ * The in-tree PCIe host driver hangs this board as soon as its platform
++ * device binds, even when probe returns before touching a register, so the
++ * PCI core path cannot be used to poke the block.  This module has no device
++ * and no probe: it only creates a debugfs control file, and every mapping or
++ * register access happens on demand from userspace, one deliberate step at a
++ * time.
++ *
++ *   echo map csr|phy|dbi|cfg|top > /sys/kernel/debug/zxpcidbg/ctl
++ *   echo "r csr 0x1100"   > .../ctl
++ *   echo "w phy 0x0 0x7ffff0f0" > .../ctl
++ *   echo "l"  > .../ctl          (link-up / LTSSM / PHY clock status)
++ *   echo "g"  > .../ctl          (enable TOPCRM PCIe clock gates)
++ *   cat .../ctl                  (last result)
++ */
++#include <linux/debugfs.h>
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++
++#define OUT_SZ 512
++
++struct area {
++	const char *name;
++	phys_addr_t phys;
++	size_t size;
++	void __iomem *map;
++};
++
++static struct area areas[] = {
++	{ "csr", 0x15200000, 0x2000, NULL },
++	{ "phy", 0x15204000, 0x1000, NULL },
++	{ "dbi", 0x1f000000, 0x400000, NULL },
++	{ "cfg", 0x2f800000, 0x1000, NULL },
++	{ "c0", 0x2f000000, 0x100000, NULL },
++	{ "c1", 0x3f000000, 0x100000, NULL },
++	{ "top", 0x10e10000, 0x1000, NULL },
++	{ "sys", 0x10e00000, 0x1000, NULL },
++	{ "spi", 0x00600000, 0x1000, NULL },
++};
++
++static char out[OUT_SZ];
++static DEFINE_MUTEX(lock);
++
++static struct area *find(const char *name)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(areas); i++)
++		if (!strcmp(areas[i].name, name))
++			return &areas[i];
++	return NULL;
++}
++
++static ssize_t ctl_read(struct file *f, char __user *ubuf, size_t len,
++			loff_t *off)
++{
++	return simple_read_from_buffer(ubuf, len, off, out,
++				       strnlen(out, OUT_SZ));
++}
++
++static ssize_t ctl_write(struct file *f, const char __user *ubuf, size_t len,
++			 loff_t *off)
++{
++	char cmd[128] = {};
++	char name[8] = {};
++	unsigned long o = 0, v = 0, bits = 0;
++	struct area *a;
++	int n;
++
++	if (len >= sizeof(cmd))
++		len = sizeof(cmd) - 1;
++	if (copy_from_user(cmd, ubuf, len))
++		return -EFAULT;
++	cmd[len] = '\0';
++
++	mutex_lock(&lock);
++
++	if (sscanf(cmd, "map %7s", name) == 1) {
++		a = find(name);
++		if (!a) {
++			n = snprintf(out, OUT_SZ, "unknown area %s\n", name);
++			goto done;
++		}
++		if (!a->map) {
++			a->map = ioremap(a->phys, a->size);
++			if (!a->map) {
++				n = snprintf(out, OUT_SZ, "ioremap %s failed\n",
++					     a->name);
++				goto done;
++			}
++		}
++		n = snprintf(out, OUT_SZ, "mapped %s @0x%llx\n", a->name,
++			     (unsigned long long)a->phys);
++		goto done;
++	}
++
++	if (cmd[0] == 'g' || cmd[0] == 'G') {
++		a = find("top");
++		if (!a) {
++			n = snprintf(out, OUT_SZ, "no top\n");
++			goto done;
++		}
++		if (!a->map)
++			a->map = ioremap(a->phys, a->size);
++		if (!a->map) {
++			n = snprintf(out, OUT_SZ, "top ioremap failed\n");
++			goto done;
++		}
++		v = readl(a->map + 0x3c);
++		writel(v | 3, a->map + 0x3c);
++		n = snprintf(out, OUT_SZ, "gate 0x%08lx -> 0x%08x\n", v,
++			     readl(a->map + 0x3c));
++		goto done;
++	}
++
++	if (cmd[0] == 'l' || cmd[0] == 'L') {
++		a = find("csr");
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "csr not mapped\n");
++			goto done;
++		}
++		n = snprintf(out, OUT_SZ,
++			     "linkup=%u ltssm=0x%08x phyclk=0x%08x linkctrl=0x%08x\n",
++			     readl(a->map + 0x1100) & 1,
++			     readl(a->map + 0x1108),
++			     readl(a->map + 0x10cc),
++			     readl(a->map + 0x1008));
++		goto done;
++	}
++
++	if (sscanf(cmd, "r %7s %lx", name, &o) == 2) {
++		a = find(name);
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "area %s not mapped\n", name);
++			goto done;
++		}
++		v = readl(a->map + o);
++		n = snprintf(out, OUT_SZ, "r %s[0x%lx]=0x%08lx\n", a->name, o, v);
++		goto done;
++	}
++
++	if (sscanf(cmd, "w %7s %lx %lx", name, &o, &v) == 3) {
++		a = find(name);
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "area %s not mapped\n", name);
++			goto done;
++		}
++		writel((u32)v, a->map + o);
++		n = snprintf(out, OUT_SZ, "w %s[0x%lx]=0x%08lx (now 0x%08x)\n",
++			     a->name, o, v, readl(a->map + o));
++		goto done;
++	}
++
++	/* write-only variant: no read-back, for registers where a posted write
++	 * followed by a read is known to hang the bus */
++	if (sscanf(cmd, "n %7s %lx %lx", name, &o, &v) == 3) {
++		a = find(name);
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "area %s not mapped\n", name);
++			goto done;
++		}
++		writel((u32)v, a->map + o);
++		n = snprintf(out, OUT_SZ, "n %s[0x%lx]=0x%08lx (no readback)\n",
++			     a->name, o, v);
++		goto done;
++	}
++
++	/* read-modify-write: OR in bits, matching what the driver does */
++	if (sscanf(cmd, "o %7s %lx %lx", name, &o, &v) == 3) {
++		u32 before;
++
++		a = find(name);
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "area %s not mapped\n", name);
++			goto done;
++		}
++		before = readl(a->map + o);
++		writel(before | (u32)v, a->map + o);
++		n = snprintf(out, OUT_SZ, "o %s[0x%lx] 0x%08x | 0x%08lx -> 0x%08x\n",
++			     a->name, o, before, v, readl(a->map + o));
++		goto done;
++	}
++
++	/* masked write: (value & mask) | bits -- the driver's port_link_ctl style */
++	if (sscanf(cmd, "m %7s %lx %lx %lx", name, &o, &v, &bits) == 4) {
++		u32 before, after;
++
++		a = find(name);
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "area %s not mapped\n", name);
++			goto done;
++		}
++		before = readl(a->map + o);
++		after = (before & (u32)v) | (u32)bits;
++		writel(after, a->map + o);
++		n = snprintf(out, OUT_SZ,
++			     "m %s[0x%lx] 0x%08x & 0x%08lx | 0x%08lx -> 0x%08x\n",
++			     a->name, o, before, v, bits, readl(a->map + o));
++		goto done;
++	}
++
++	/* poll a register until (value & mask) == 0, like the PHY clock lock */
++	if (sscanf(cmd, "p %7s %lx %lx", name, &o, &v) == 3) {
++		int i;
++
++		a = find(name);
++		if (!a || !a->map) {
++			n = snprintf(out, OUT_SZ, "area %s not mapped\n", name);
++			goto done;
++		}
++		for (i = 0; i < 21; i++) {
++			u32 val = readl(a->map + o);
++
++			if ((val & (u32)v) == 0) {
++				n = snprintf(out, OUT_SZ,
++					     "poll ok after %d: 0x%08x\n", i, val);
++				goto done;
++			}
++			msleep(10);
++		}
++		n = snprintf(out, OUT_SZ, "poll timeout, last 0x%08x\n",
++			     readl(a->map + o));
++		goto done;
++	}
++
++	n = snprintf(out, OUT_SZ, "usage: map|r|w|g|l\n");
++done:
++	mutex_unlock(&lock);
++	return n < 0 ? n : len;
++}
++
++static const struct file_operations ctl_fops = {
++	.read = ctl_read,
++	.write = ctl_write,
++	.open = simple_open,
++	.llseek = default_llseek,
++};
++
++static struct dentry *dir;
++
++static int __init zxpcidbg_init(void)
++{
++	dir = debugfs_create_dir("zxpcidbg", NULL);
++	if (!dir)
++		return -ENODEV;
++	debugfs_create_file("ctl", 0600, dir, NULL, &ctl_fops);
++	pr_info("zxpcidbg: /sys/kernel/debug/zxpcidbg/ctl ready\n");
++	return 0;
++}
++
++static void __exit zxpcidbg_exit(void)
++{
++	int i;
++
++	debugfs_remove_recursive(dir);
++	for (i = 0; i < ARRAY_SIZE(areas); i++)
++		if (areas[i].map)
++			iounmap(areas[i].map);
++	pr_info("zxpcidbg: unloaded\n");
++}
++
++module_init(zxpcidbg_init);
++module_exit(zxpcidbg_exit);
++
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("ZX279133 PCIe register probe (no device, debugfs only)");
+\ No newline at end of file
+-- 
+2.43.0
+

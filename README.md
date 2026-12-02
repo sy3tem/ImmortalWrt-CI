@@ -12,6 +12,7 @@
 | 京东云 雅典娜 RE-CS-02 | ipq6010 | 同上 |
 | Nokia XG-040G-MF、FiberHome HG5585F 等光猫 | Airoha AN7581 / AN7583 | `pbs05/ponwrt` |
 | CMDC HX5-9saLite 光猫 | ZTE ZX279133 | `fxfall/ZWRT` |
+| ZTE ZXHN G7615V2 光猫 | ZTE ZX279133 + MT7916 | `fxfall/ZWRT` + `target-patch/zwrt/g7615v2` |
 
 光猫的源码不一样，原因写在下面「光猫」那一节。
 
@@ -101,6 +102,21 @@ zte-26.11.22    ZTE 光猫（ZX279133 / ZX279132）
 - **门禁**：`Post-Defconfig.sh` 先查 `.config`（设备选中、INITRAMFS_SEPARATE、ZTE 栈），编完再由 WRT-CORE 的 `Verify ZTE stack` 查最终 `.manifest`，缺驱动直接失败不发 Release。
 
 刷机：`zxboot` 里刷 `-squashfs-sysupgrade.bin`；起不来就用同一批的 `-initramfs.itb` 走 TFTP / RAM 启动救回来。
+
+### G7615V2（Wi-Fi 待适配）
+
+`ZWRT-G7615V2` 是另一台 ZTE 光猫（ZX279133 + MT7916）。设备支持不在上游，全在
+`target-patch/zwrt/g7615v2/0010-g7615v2-support.patch` 里（DTS、自写的 ZX279133 PCIe
+主机驱动、备槽双启动链、`zmt`/`zwrt-boot-*` 工具、装机文档）。
+
+- **补丁按配置名分目录**：`target-patch/zwrt/g7615v2/` 只在配置名带 `g7615v2` 时打，
+  共用层只有 `target-patch/zwrt/*.patch`（默认主题）。所以 `ZWRT-HX5` 不会被这台机器的
+  DTS/驱动影响。
+- **现状是稳定版**：`CONFIG_PCIE_ZX279133` 关、`&pcie0/&pcie1` disabled、设备包不含 mt76；
+  机器能用（EPON 默认、双启动可切回原厂），但没有 Wi-Fi。
+- **Wi-Fi 卡点**：PCIe1（`14c3:7906` 所在根复合体）的 DBI 窗口在 ZWRT 下不译码，
+  第一次读 `0x1f400050` 就 AXI 挂死。已排除的假设、OEM 寄存器对照、调试工具和
+  下一步方案都写在 `docs/ZWRT-G7615V2-WIFI-HANDOFF.md`。
 
 ## 登录
 

@@ -49,8 +49,9 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		exit 1
 	fi
 
-	if grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config; then
-		echo "post-defconfig: INITRAMFS_SEPARATE=y（kernel FIT 保持纯 FIT）"
+	if grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config ||
+		grep -q '^CONFIG_USES_SEPARATE_INITRAMFS=y' .config; then
+		echo "post-defconfig: initramfs 与内核 FIT 分开（kernel FIT 保持纯 FIT）"
 	else
 		echo "::warning::INITRAMFS_SEPARATE 没开，关掉 INITRAMFS 以免 initrd 挤爆 kernel1 槽"
 		sed -i 's/^CONFIG_TARGET_ROOTFS_INITRAMFS=y/# CONFIG_TARGET_ROOTFS_INITRAMFS is not set/' .config
