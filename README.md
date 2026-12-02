@@ -120,7 +120,7 @@ zte-26.11.22    ZTE 光猫（ZX279133 / ZX279132）
 
 ## 登录
 
-- 地址 `192.168.10.1`（Airoha 光猫是 `192.168.86.1`）
+- 地址：Rockchip / Qualcommax `192.168.10.1`；Airoha 光猫 `192.168.86.1`；**ZTE 光猫 `192.168.5.1`**
 - root / `password`
 - WiFi `DWRT` / `12345678`
 - 主机名 `ImmortalWrt`

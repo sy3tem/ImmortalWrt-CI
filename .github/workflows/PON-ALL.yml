@@ -22,6 +22,13 @@
 name: PON-ALL
 
 on:
+  # 跟 RK/QCA 一样：Auto-Clean 每天清完旧产物就自动重编一轮。
+  # 没有这一段的话，PON 只在有人手动点的时候才出产物 —— 11-26 之后
+  # Release 一直停在 pon-26.11.26 就是这个原因。
+  workflow_run:
+    workflows: ["Auto-Clean"]
+    types:
+      - completed
   workflow_dispatch:
     inputs:
       CONFIGS:

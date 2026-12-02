@@ -53,7 +53,7 @@ jobs:
       WRT_NAME: ImmortalWrt
       WRT_SSID: DWRT
       WRT_WORD: '12345678'
-      WRT_IP: 192.168.10.1
+      WRT_IP: 192.168.5.1
       WRT_PW: password
       WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
       WRT_BRANCH: ${{matrix.BRANCH}}
