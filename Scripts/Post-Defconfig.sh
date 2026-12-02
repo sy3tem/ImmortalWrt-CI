@@ -33,6 +33,41 @@ if [ -f .config ]; then
 	fi
 fi
 
+# ---- ZTE（ZWRT）：单 profile + 内核 FIT 不能带 initrd ----------------------
+# 1) 设备必须真的被选中：没选中就是编了一份空 target，白烧 90 分钟。
+# 2) ZWRT 的 image/Config.in 只在 !MULTI_PROFILE 时打开
+#    TARGET_ROOTFS_INITRAMFS_SEPARATE；没打开却还留着 INITRAMFS=y，内核 FIT 会把
+#    initrd 一起打进去，塞不进 zxboot 的 32 MiB kernel1 槽。这里兜底关掉，
+#    至少保证这一轮能产出可刷的 sysupgrade.bin。
+# 3) NPU/PON 栈不在 .config 里就早失败（最终还有 WRT-CORE 查 .manifest 兜底）。
+if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
+	dev="$(grep -oE '^CONFIG_TARGET(_DEVICE)?_zte_zx279133_DEVICE_[^=]+' .config 2>/dev/null | sed 's/^.*_DEVICE_//' | head -n1)"
+	if [ -n "$dev" ]; then
+		echo "post-defconfig: ZTE device = $dev"
+	else
+		echo "::error::ZWRT 配置里没有选中任何 zte/zx279133 设备"
+		exit 1
+	fi
+
+	if grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE=y' .config; then
+		echo "post-defconfig: INITRAMFS_SEPARATE=y（kernel FIT 保持纯 FIT）"
+	else
+		echo "::warning::INITRAMFS_SEPARATE 没开，关掉 INITRAMFS 以免 initrd 挤爆 kernel1 槽"
+		sed -i 's/^CONFIG_TARGET_ROOTFS_INITRAMFS=y/# CONFIG_TARGET_ROOTFS_INITRAMFS is not set/' .config
+	fi
+
+	missing=""
+	for sym in kmod-zte-npu kmod-zte-fnoffload zte-core \
+		kmod-zte-direct-ge kmod-zte-npu-pon zte-pon-tools; do
+		grep -q "^CONFIG_PACKAGE_${sym}=y" .config || missing="$missing $sym"
+	done
+	if [ -n "$missing" ]; then
+		echo "::error::ZWRT 缺少 ZTE 包:$missing"
+		exit 1
+	fi
+	echo "post-defconfig: ZTE 栈齐全（NPU + PON + 用户态）"
+fi
+
 if [[ "${WRT_CONFIG^^}" != *NOWIFI* ]]; then
 	echo "post-defconfig: not a NOWIFI config, nothing to trim"
 	exit 0

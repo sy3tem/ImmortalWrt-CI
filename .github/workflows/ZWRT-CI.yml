@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# ZTE ZX279133 / ZX279132（ZWRT）编译矩阵。
+#
+# Devices : CMDC HX5-9saLite（cmdc_hx5-9salite，OEM 板号 F627 V6.0）
+# Source  : fxfall/ZWRT @ master —— ImmortalWrt v25.12.1 + Linux 7.3 的 ZTE 分支。
+#           NPU 硬件转发（kmod-zte-npu / fnoffload）、原生 PON（kmod-zte-npu-pon /
+#           zte-pon-tools）、BTTL SEC 这些包只在这棵树里有，换成官方 immortalwrt
+#           编出来是个空 target。
+# Config  : Config/GENERAL.txt（本仓库统一基线）+ Config/ZWRT-<设备>.txt（ZTE 差异）
+# Patch   : target-patch/zwrt/*.patch —— 叠在上游上的最小补丁集，由
+#           Scripts/Inject-ZTE.sh 在 feeds 装好之后打上树
+# Build   : 原生 runner（apt 装依赖），不走 docker / 容器，与 RK/QCA/PON 三条线一致
+#
+# 产物：immortalwrt-<…>-zte-zx279133-cmdc_hx5-9salite-squashfs-sysupgrade.bin
+#       + 同名 initramfs.itb（RAM 启动 / 救砖）。
+# 刷机：zxboot 的 kernel1 槽刷 sysupgrade.bin；起不来就用 initramfs.itb 走 TFTP。
+
+name: ZWRT-CI
+
+on:
+  workflow_dispatch:
+    inputs:
+      CONFIGS:
+        description: 'JSON 数组，如 ["ZWRT-HX5"]；留空则编译全部。'
+        required: false
+        type: string
+      PACKAGE:
+        description: '手动调整插件包，多个用换行符隔开。'
+        required: false
+        type: string
+      TEST:
+        description: '仅输出配置文件，不编译固件。'
+        default: 'false'
+        required: false
+        type: boolean
+
+permissions: write-all
+
+jobs:
+  config:
+    name: ${{matrix.CONFIG}}
+    strategy:
+      fail-fast: false
+      matrix:
+        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["ZWRT-HX5"]') }}
+        SOURCE: [fxfall/ZWRT]
+        BRANCH: [master]
+
+    uses: ./.github/workflows/WRT-CORE.yml
+    with:
+      WRT_CONFIG: ${{matrix.CONFIG}}
+      WRT_THEME: argon
+      WRT_NAME: DWRT
+      WRT_SSID: DWRT
+      WRT_WORD: '12345678'
+      WRT_IP: 192.168.10.1
+      WRT_PW: password
+      WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
+      WRT_BRANCH: ${{matrix.BRANCH}}
+      WRT_SOURCE: ${{matrix.SOURCE}}
+      WRT_PACKAGE: ${{inputs.PACKAGE}}
+      WRT_TEST: ${{inputs.TEST}}

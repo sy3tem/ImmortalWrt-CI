@@ -135,6 +135,11 @@ pon-*)
 	# 无 eMMC：没有 /opt 数据分区，也没有 opt-partition 脚本；不带 open-box。
 	bash "$GITHUB_WORKSPACE/Scripts/Inject-PON.sh"
 	;;
+zwrt-*)
+	# ZTE ZX279133 / ZX279132（fxfall/ZWRT）—— 设备支持全在上游树里，
+	# 这里只叠一层 CI 基线补丁（默认主题 argon，见 target-patch/zwrt/）。
+	bash "$GITHUB_WORKSPACE/Scripts/Inject-ZTE.sh"
+	;;
 *)
 	# 本仓库只维护 ARM 实机（rockchip / qualcommax）；ARMSR / x86 已整体移除。
 	echo "WARN: unknown config '$WRT_CONFIG' — no platform injection applied"

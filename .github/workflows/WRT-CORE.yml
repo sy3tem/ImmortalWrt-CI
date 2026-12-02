@@ -150,6 +150,7 @@ jobs:
             rockchip)   echo "WRT_FAMILY=rk"  >> $GITHUB_ENV ;;
             qualcommax) echo "WRT_FAMILY=qca" >> $GITHUB_ENV ;;
             airoha)     echo "WRT_FAMILY=pon" >> $GITHUB_ENV ;;
+            zte)        echo "WRT_FAMILY=zte" >> $GITHUB_ENV ;;
             *)          echo "WRT_FAMILY=other" >> $GITHUB_ENV ;;
           esac
           echo "WRT_KVER=none" >> $GITHUB_ENV
@@ -515,6 +516,39 @@ jobs:
             done
           done
           [ "$rc" -eq 0 ] && echo "OK: PON stack present in every image"
+
+      - name: Verify ZTE stack
+        # ZWRT 门禁：NPU / PON 驱动或光猫用户态缺一个，机器照样能开机、能进 LuCI，
+        # 插上光纤才发现 PON 不亮。与 PON 门禁同套路 —— 不看 .config，直接查最终
+        # 镜像的装机清单。缺驱动直接失败（这种固件刷上去没有意义），
+        # LuCI 侧的几个包只警告（CLI 还能用）。
+        if: env.WRT_TEST != 'true' && startsWith(env.WRT_CONFIG, 'ZWRT-')
+        run: |
+          set -eu
+          shopt -s nullglob
+          MANS=(./wrt/upload/*.manifest)
+          [ "${#MANS[@]}" -gt 0 ] || { echo "::error::no .manifest produced"; exit 1; }
+          rc=0
+          for MAN in "${MANS[@]}"; do
+            echo "checking $MAN"
+            for PKG in kmod-zte-npu kmod-zte-fnoffload zte-core \
+                       kmod-zte-direct-ge kmod-zte-npu-pon zte-pon-tools; do
+              if grep -qE "^$PKG " "$MAN"; then
+                echo "  ok    $PKG"
+              else
+                echo "::error file=$MAN::ZTE stack incomplete: missing $PKG"
+                rc=1
+              fi
+            done
+            for PKG in luci-app-zte-pon luci-app-zte-sqm luci-theme-argon; do
+              if grep -qE "^$PKG " "$MAN"; then
+                echo "  ok    $PKG"
+              else
+                echo "::warning file=$MAN::$PKG missing from the image"
+              fi
+            done
+          done
+          [ "$rc" -eq 0 ] && echo "OK: ZTE stack present in every image"
 
       - name: Upload Fail Image (debug)
         # 编译/校验失败时只留排障材料：配置快照 + 包清单（几 MB 量级），

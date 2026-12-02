@@ -1,0 +1,28 @@
+#!/bin/sh
+# ImmortalWrt-CI: default theme = argon（本仓库统一基线）。
+#
+# 上游的 99-zx279133-theme 会把全新安装的 mediaurlbase 指向 Design；本文件排在
+# 它后面（同目录、字典序更大），只在「用户还没自己选过主题」时把它改回 argon：
+#   - marker 已存在               -> 上次首启或用户已经定过，直接退出；
+#   - 当前是 空/Design/Bootstrap  -> 还是板级默认，改成 argon；
+#   - 其它值                      -> 用户自己选的，尊重，只补 marker。
+# marker 落在 /etc/config/luci 里，sysupgrade 会保留，升级后不会被改回去。
+marker="$(uci -q get luci.main.ci_theme)"
+[ -n "$marker" ] && exit 0
+
+# argon 没装就不动（例如换成别的主题的构建）。
+[ -d /www/luci-static/argon ] || exit 0
+
+current="$(uci -q get luci.main.mediaurlbase)"
+case "$current" in
+	""|/luci-static/bootstrap|/luci-static/design)
+		uci -q set luci.main.mediaurlbase='/luci-static/argon'
+		uci -q set luci.main.ci_theme='argon-v1'
+		;;
+	*)
+		uci -q set luci.main.ci_theme='user'
+		;;
+esac
+uci -q commit luci
+
+exit 0

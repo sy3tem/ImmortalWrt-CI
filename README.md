@@ -11,6 +11,7 @@
 | 京东云 亚瑟 RE-SS-01 | ipq6000 | 同上 |
 | 京东云 雅典娜 RE-CS-02 | ipq6010 | 同上 |
 | Nokia XG-040G-MF、FiberHome HG5585F 等光猫 | Airoha AN7581 / AN7583 | `pbs05/ponwrt` |
+| CMDC HX5-9saLite 光猫 | ZTE ZX279133 | `fxfall/ZWRT` |
 
 光猫的源码不一样，原因写在下面「光猫」那一节。
 
@@ -27,6 +28,7 @@ Actions → 选 workflow → Run workflow。
 | `RK-ALL` | R28S-WIFI、R28S-NOWIFI、RT28 |
 | `QCA-ALL` | 亚瑟、雅典娜各两个变体 |
 | `PON-ALL` | 光猫，默认只编 `PON-AN7583` |
+| `ZWRT-CI` | ZTE 光猫（ZWRT 源），默认只编 `ZWRT-HX5` |
 | `WRT-TEST` | 单个配置试跑 |
 | `Auto-Clean` | 每天清旧 Release，清完顺带重编一轮 |
 | `Cache-Clean` | 每周清 ccache |
@@ -51,6 +53,7 @@ Release 按平台分开，标签是 `<平台>-<日期>`：
 rk-26.11.22     Rockchip（R28S / RT28）
 qca-26.11.22    Qualcommax（亚瑟 / 雅典娜）
 pon-26.11.22    Airoha 光猫
+zte-26.11.22    ZTE 光猫（ZX279133 / ZX279132）
 ```
 
 同平台同一天多次构建会合并进同一个 Release，不会混到别的平台里。Auto-Clean 每天清理时也是按平台各留最新一个。
@@ -80,9 +83,28 @@ pon-26.11.22    Airoha 光猫
 
 刷机按上游流程：U-Boot 网页「刷写系统」刷 `.itb`，救砖用同名的 `-initramfs-recovery.itb`。
 
+## ZTE（ZWRT）
+
+中兴 ZX279133 / ZX279132 用 [fxfall/ZWRT](https://github.com/fxfall/ZWRT)：ImmortalWrt v25.12.1 + Linux 7.3 的分支，NPU 硬件转发（`kmod-zte-npu` / `fnoffload`）、原生 PON（`kmod-zte-npu-pon` / `zte-pon-tools`）、BTTL SEC 这些包只在这棵树里有，换成官方 immortalwrt 编出来是个空 target。
+
+设备支持都在上游，仓库只叠一层补丁集：
+
+- **补丁**：`target-patch/zwrt/*.patch`。目前只有一条 —— 首启默认主题从上游的 Design 换成 argon（新增 `99-zx279133-theme-ci`，排在上游那个脚本后面生效）。补丁打不上时 `Scripts/Inject-ZTE.sh` 会退回直接铺文件并 warning，不会卡住编译。
+- **配置**：`Config/GENERAL.txt`（统一基线）+ `Config/ZWRT-<设备>.txt`（只写 ZTE 差异：target、ZTE 栈、关掉 docker / open-box）。
+
+几件跟硬件有关的账：
+
+- **必须单 profile**：ZWRT 的 `image/Config.in` 只在 `!TARGET_MULTI_PROFILE` 时才打开 `TARGET_ROOTFS_INITRAMFS_SEPARATE`。开着 MULTI_PROFILE 的话 initrd 会被打进内核 FIT，塞不进 zxboot 的 32 MiB `kernel1` 槽，镜像直接超限，所以配置里强制关掉。
+- **不带 docker**：512 MiB 内存的光猫跑不动，内核里的 cgroup / namespace 也没开。
+- **不带 open-box**：跟 Airoha 光猫同理，那个面板首启要解到 `/opt`，这里没有 eMMC。
+- **分区**：32 MiB `zxboot` `kernel1` 纯 FIT 槽 + 211 MiB 共享 UBI（`ubi0:rootfs` + `ubi0:rootfs_data`），`sysupgrade.bin` 是 tar 包格式，跟原厂槽位对齐。
+- **门禁**：`Post-Defconfig.sh` 先查 `.config`（设备选中、INITRAMFS_SEPARATE、ZTE 栈），编完再由 WRT-CORE 的 `Verify ZTE stack` 查最终 `.manifest`，缺驱动直接失败不发 Release。
+
+刷机：`zxboot` 里刷 `-squashfs-sysupgrade.bin`；起不来就用同一批的 `-initramfs.itb` 走 TFTP / RAM 启动救回来。
+
 ## 登录
 
-- 地址 `192.168.10.1`；光猫是 `192.168.86.1`
+- 地址 `192.168.10.1`（Airoha 光猫是 `192.168.86.1`）
 - root / `password`
 - WiFi `DWRT` / `12345678`
 - 主机名 `ImmortalWrt`
