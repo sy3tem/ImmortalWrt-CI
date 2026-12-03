@@ -86,6 +86,30 @@ else
 	echo "[1b] crypto.mk 无 crc32_generic.ko 引用（上游可能已修），跳过"
 fi
 
+# ---- 1c) 内核 7.3 不再产出 snd-compress.ko --------------------------------
+# 7.3 的 sound/core/Kconfig 里：
+#     config SND_COMPRESS_OFFLOAD
+#             tristate
+# 没有 prompt 的符号不能从 .config 赋值，只能被具体驱动 select。于是 sound.mk
+# 的 KCONFIG 请求 =m 会被 oldconfig 静默丢掉，sound/core/ 下不产生
+# snd-compress.ko；而 SOUNDCORE_FILES / SOUNDCORE_LOAD 还列着它，打包
+# kmod-sound-core 时报 "module '.../sound/core/snd-compress.ko' is missing"
+# 直接断编译（2026-12-03 ZWRT-HX5 实锤）。
+# compress offload 本来就是「驱动 select 才有」的能力，没人 select 就没有这个
+# 模块，把引用摘掉即可，KCONFIG 那行留着无害（oldconfig 会忽略）。
+SOUND_MK="./package/kernel/linux/modules/sound.mk"
+if [ -f "$SOUND_MK" ] && grep -q 'snd-compress' "$SOUND_MK"; then
+	sed -i -e '/^[[:space:]]*snd-compress[[:space:]]*$/d' \
+	       -e '/sound\/core\/snd-compress\.ko/d' "$SOUND_MK"
+	if grep -q 'snd-compress' "$SOUND_MK"; then
+		echo "::error::sound.mk 里 snd-compress 引用没摘干净"
+		exit 1
+	fi
+	echo "[1c] kmod-sound-core 去掉 snd-compress（7.3 该符号无 prompt，不产出 .ko）"
+else
+	echo "[1c] sound.mk 无 snd-compress 引用（上游可能已修），跳过"
+fi
+
 # ---- 2) 兜底 + 校验：首启默认主题 = argon ----
 mkdir -p "$ZTE_UD"
 if [ ! -f "$THEME_UD" ] || ! grep -q 'luci-static/argon' "$THEME_UD"; then
