@@ -452,11 +452,21 @@ jobs:
               case "$f" in
                 Config-*|*u-boot*) continue ;;
                 # 裸 Image / image-*.dtb 是内核和 dtb 的中间产物（ZTE target 的
-                # KERNELNAME 就是 "Image dtbs"），刷机用不上，不进 Release。
-                Image|Image.gz|image-*|*.dtb) rm -f "$f"; continue ;;
+                # KERNELNAME 就是 "Image dtbs"）；rootfs.cpio* 是 initramfs 的中间
+                # 产物（ZWRT 开了 TARGET_ROOTFS_INITRAMFS 才会有）。刷机都用不上，
+                # 不进 Release。
+                Image|Image.gz|image-*|*.dtb|rootfs*|*.cpio|*.cpio.gz) rm -f "$f"; continue ;;
               esac
-              base="${f%%.*}"
-              ext="${f#*.}"
+              # ！扩展名不能按「第一个点」切：ZWRT 的镜像名带版本号
+              # （immortalwrt-25.12-snapshot-r0-xxx-...），用 %%.* / #*. 会把名字
+              # 拆成 immortalwrt-25 和 12-snapshot-...，发布出来一串乱码。
+              # 这里按已知后缀切，未知后缀退回「最后一个点」。
+              case "$f" in
+                *.img.gz) base="${f%.img.gz}"; ext="img.gz" ;;
+                *.tar.gz) base="${f%.tar.gz}"; ext="tar.gz" ;;
+                *.*)      base="${f%.*}";     ext="${f##*.}" ;;
+                *)        continue ;;
+              esac
               # ！必须带 || true：bin/targets 里除了固件还有 Image / image-*.dtb
               # 这类辅助文件（ZTE target 的 KERNELNAME 就是 "Image dtbs"），它们名字里
               # 没有 target 关键字。grep 没匹配到时返回 1，而 bash -e 下
@@ -555,6 +565,24 @@ jobs:
                 echo "::warning file=$MAN::$PKG missing from the image"
               fi
             done
+
+            # Wi-Fi 隔离（2026-12-03 反馈）：不带 Wi-Fi 的 ZTE 机型（HX5 这类
+            # 光猫没有无线）镜像里绝不能出现无线驱动/服务 —— 无线栈会去碰
+            # PCIe 根复合体，在没有 Wi-Fi 的板子上探测就是挂死。有 Wi-Fi 的机型
+            # 配置名里带 wifi / g7615v2，跳过这段。
+            case "${WRT_CONFIG^^}" in
+              *WIFI*|*G7615V2*) echo "  wifi-skip  ${WRT_CONFIG} is a Wi-Fi config" ;;
+              *)
+                WIFI_HIT="$(grep -E "^(kmod-mac80211|kmod-cfg80211|kmod-mt76[^ ]*|kmod-mt7915e|kmod-mt7916-firmware|kmod-zte-mt7916-mtwifi|zte-mtwifi-support|wifi-scripts|hostapd[^ ]*|wpad[^ ]*) " "$MAN" || true)"
+                if [ -n "$WIFI_HIT" ]; then
+                  echo "$WIFI_HIT"
+                  echo "::error file=$MAN::non-Wi-Fi ZTE image ships the wireless stack"
+                  rc=1
+                else
+                  echo "  ok    no wireless stack (Wi-Fi isolation)"
+                fi
+                ;;
+            esac
           done
           [ "$rc" -eq 0 ] && echo "OK: ZTE stack present in every image"
 

@@ -73,6 +73,29 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		exit 1
 	fi
 	echo "post-defconfig: ZTE 栈齐全（NPU + PON + 用户态）"
+
+	# ---- Wi-Fi 隔离（2026-12-03 反馈）------------------------------------
+	# 不带 Wi-Fi 的机型（HX5 这类光猫没有无线）不能把无线栈编进镜像：无线驱动
+	# 一加载就会去碰 PCIe 根复合体，在没 Wi-Fi 的板子上探测就是挂死。
+	# 配置名里带 wifi / g7615v2 的才算「有 Wi-Fi 的机型」。
+	case "${WRT_CONFIG^^}" in
+	*WIFI*|*G7615V2*)
+		echo "post-defconfig: ${WRT_CONFIG} 是 Wi-Fi 机型，跳过无线隔离检查"
+		;;
+	*)
+		wifi_bad=""
+		for sym in kmod-mac80211 kmod-cfg80211 kmod-mt76-core kmod-mt76-connac \
+			kmod-mt7915e kmod-mt7916-firmware kmod-zte-mt7916-mtwifi \
+			zte-mtwifi-support wifi-scripts hostapd wpad-openssl wpad-basic-mbedtls; do
+			grep -q "^CONFIG_PACKAGE_${sym}=y" .config && wifi_bad="$wifi_bad $sym"
+		done
+		if [ -n "$wifi_bad" ]; then
+			echo "::error::不带 Wi-Fi 的 ZTE 机型编进了无线包:$wifi_bad"
+			exit 1
+		fi
+		echo "post-defconfig: 无线隔离 OK（无 Wi-Fi 机型未编入任何无线栈）"
+		;;
+	esac
 fi
 
 if [[ "${WRT_CONFIG^^}" != *NOWIFI* ]]; then
