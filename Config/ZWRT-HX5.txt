@@ -60,6 +60,13 @@ CONFIG_PACKAGE_libnetwork=n
 # 独立数据分区，/opt 不存在（PON 系列同理）。
 CONFIG_PACKAGE_open-box=n
 
+#--- 去掉 WireGuard 的 LuCI 协议插件 ----------------------------------------
+# luci-proto-wireguard 不是我们配的，是上游 target/linux/zte/zx279133/target.mk
+# 的 DEFAULT_PACKAGES 里写死的（连同 kmod-wireguard / wireguard-tools）。
+# DEFAULT_PACKAGES 可以用显式 =n 覆盖；kmod-wireguard 保留（NPU 的 WG 卸载要用），
+# 只去掉「网络-接口-协议」里那个 WG 选项。
+CONFIG_PACKAGE_luci-proto-wireguard=n
+
 #--- 去掉 f2fs 那条链（光猫没有 eMMC）-------------------------------------
 # GENERAL.txt 里 kmod-fs-f2fs / f2fs-tools 是给 rockchip/ipq60xx 的 eMMC overlay 用的。
 # 在 ZWRT 上它会把 kmod-crypto-crc32 一起拉进来（fs.mk: DEPENDS +kmod-crypto-crc32），

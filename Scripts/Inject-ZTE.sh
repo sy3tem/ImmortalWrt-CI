@@ -109,6 +109,30 @@ else
 	exit 1
 fi
 
+# ---- 2b) 默认 LAN IP 兜底：把板级默认 192.168.1.1 统一成 CI 基线 ----------
+# 镜像里的 config_generate 已经被 Settings.sh 改成 WRT_IP，但 sysupgrade 会保留
+# 旧的 /etc/config —— 从原厂或旧镜像升级上来的机器仍然停在 192.168.1.1
+# （2026-12-03 实测：稳定版跑起来是 1.1）。这里首启兜一次：
+#   · 只有当前值还是 192.168.1.1（或带前缀的 192.168.1.1/xx）时才改；
+#   · 用户自己改过（其它值）就完全不动。
+cat > "$UDIR/99-zte-default-ip" <<'EOF'
+#!/bin/sh
+[ -f /etc/config/network ] || exit 0
+[ -n "$(uci -q get network.lan)" ] || exit 0
+cur="$(uci -q get network.lan.ipaddr)"
+case "$cur" in
+192.168.1.1|192.168.1.1/*)
+	uci -q set network.lan.ipaddr="${WRT_IP_DEFAULT:-192.168.5.1}"
+	uci -q commit network
+	;;
+esac
+exit 0
+EOF
+# 把 WRT_IP 烧进脚本（构建期替换，运行期不依赖环境变量）
+sed -i "s|192.168.5.1|$WRT_IP|g" "$UDIR/99-zte-default-ip"
+chmod +x "$UDIR/99-zte-default-ip"
+echo "[2b] 99-zte-default-ip installed (板级默认 1.1 -> $WRT_IP)"
+
 # ---- 3) fw4 硬件流表兜底：跟 AN7583(ponwrt) 同一个坑 ----------------------
 # 症状：能起，但 LAN 侧拿不到 IP，SSH/LuCI 全不通。
 # 根因：firewall 默认项里开 flow_offloading / flow_offloading_hw 时，NPU 平台上
