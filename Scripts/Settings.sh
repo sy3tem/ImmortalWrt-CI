@@ -138,7 +138,12 @@ pon-*)
 zwrt-*)
 	# ZTE ZX279133 / ZX279132（fxfall/ZWRT）—— 设备支持全在上游树里，
 	# 这里只叠一层 CI 基线补丁（默认主题 argon，见 target-patch/zwrt/）。
-	bash "$GITHUB_WORKSPACE/Scripts/Inject-ZTE.sh"
+	# Inject-ZTE 里变体补丁失败会直接 exit 1（半成品不能发），这里把退出码透传，
+	# 别让 defconfig/编译在缺补丁的树上继续跑。
+	bash "$GITHUB_WORKSPACE/Scripts/Inject-ZTE.sh" || {
+		echo "::error::Inject-ZTE.sh 失败，中止（避免编出缺补丁的半成品）"
+		exit 1
+	}
 	;;
 *)
 	# 本仓库只维护 ARM 实机（rockchip / qualcommax）；ARMSR / x86 已整体移除。

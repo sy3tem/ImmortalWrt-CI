@@ -54,11 +54,12 @@ for p in "$TPL"/*.patch; do
 done
 
 # 设备补丁目录必须按「基座在前、叠加在后」的顺序打：g7615v2 先于 g7615v2-wifi。
-# bash 的 glob 排序受 locale 影响，en_US.UTF-8 下 "-" 会被忽略，实测出现
-# g7615v2-wifi 排在 g7615v2 之前、叠加补丁找不到基座刚生成的文件而失败
-# （2026-12-03 run 47090176684 就是这样编出一个「Wi-Fi 包在、pcie 却是 disabled」
-#  的半成品）。用 LC_ALL=C 强制字节序。
-dirs="$(printf '%s\n' "$TPL"/*/ | LC_ALL=C sort)"
+# 注意两个坑：
+#   · bash glob 排序受 locale 影响（en_US.UTF-8 下 "-" 被忽略）；
+#   · 目录名带结尾 "/"，字节序里 '/' (0x2F) 比 '-' (0x2D) 大，会把
+#     "g7615v2-wifi/" 排到 "g7615v2/" 前面。
+# 所以先去掉结尾斜杠，再用 LC_ALL=C 按字节序排。
+dirs="$(printf '%s\n' "$TPL"/*/ | sed 's:/*$::' | LC_ALL=C sort)"
 for d in $dirs; do
 	[ -d "$d" ] || continue
 	dname="$(basename "$d")"
