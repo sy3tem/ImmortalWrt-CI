@@ -16,10 +16,10 @@ diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2
  };
  
 
-diff --git a/target/linux/zte/image/boards/community/zte_g7615v2.mk b/target/linux/zte/image/boards/community/zte_g7615v2.mk
---- a/target/linux/zte/image/boards/community/zte_g7615v2.mk
-+++ b/target/linux/zte/image/boards/community/zte_g7615v2.mk
-@@ -15,9 +15,8 @@
+diff --git a/target/linux/zte/image/pon-onus.mk b/target/linux/zte/image/pon-onus.mk
+--- a/target/linux/zte/image/pon-onus.mk
++++ b/target/linux/zte/image/pon-onus.mk
+@@ -158,9 +158,8 @@
    DEVICE_MODEL := ZXHN G7615V2
    DEVICE_DTS := zx279133-zte-g7615v2
    KERNEL_SIZE := 16384k

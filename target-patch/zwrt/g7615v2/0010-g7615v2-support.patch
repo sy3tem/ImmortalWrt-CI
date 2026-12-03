@@ -1,11 +1,10 @@
-diff --git a/target/linux/zte/image/boards/community/zte_g7615v2.mk b/target/linux/zte/image/boards/community/zte_g7615v2.mk
-new file mode 100644
---- /dev/null
-+++ b/target/linux/zte/image/boards/community/zte_g7615v2.mk
-@@ -0,0 +1,23 @@
-+# SPDX-License-Identifier: GPL-2.0-only
-+# Drop-in board for ZTE ZXHN G7615V2 (ZX279133), auto-included by
-+# target/linux/zte/image/Makefile from image/boards/community/.
+diff --git a/target/linux/zte/image/pon-onus.mk b/target/linux/zte/image/pon-onus.mk
+--- a/target/linux/zte/image/pon-onus.mk
++++ b/target/linux/zte/image/pon-onus.mk
+@@ -144,3 +144,23 @@
+   SUPPORTED_DEVICES += zte,g7615av5
+ endef
+ TARGET_DEVICES += zte_g7615av5
 +
 +# ZTE ZXHN G7615V2 (HW V2.0) - ZX279133, 512 MiB DDR3, 256 MiB SPI-NAND,
 +# RTL8226B 2.5G + 3x 1G, GN28L96 EPON BOSA, MT7916 on both PCIe root complexes.
