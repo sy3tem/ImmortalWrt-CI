@@ -46,6 +46,20 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		echo "post-defconfig: ZTE device = $dev"
 	else
 		echo "::error::ZWRT 配置里没有选中任何 zte/zx279133 设备"
+		# 排障信息：设备符号到底有没有进元数据/配没进 .config
+		echo "---- .config 里的 CONFIG_TARGET_zte* ----"
+		grep -E 'CONFIG_TARGET_zte' .config | head -40 || true
+		echo "---- 生成的设备元数据 ----"
+		for f in tmp/.targetinfo tmp/.config-target.in; do
+			if [ -f "$f" ]; then
+				echo "$f: $(grep -c 'zte_g7615v2' "$f" || true) hits"
+			else
+				echo "$f: missing"
+			fi
+		done
+		echo "---- image/ 下的板级定义 ----"
+		ls -l target/linux/zte/image/boards/community/ 2>/dev/null || true
+		grep -rn "Device/zte_g7615v2" target/linux/zte/image/ 2>/dev/null || true
 		exit 1
 	fi
 
