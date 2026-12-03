@@ -423,7 +423,7 @@ jobs:
 
       - name: Package Firmware
         run: |
-          cd ./wrt/ && mkdir ./upload/
+          cd ./wrt/ && mkdir -p ./upload/
 
           cp -f ./.config ./upload/Config-"$WRT_CONFIG"-"$WRT_INFO"-"$WRT_BRANCH"-"$WRT_DATE".txt
 
@@ -451,10 +451,18 @@ jobs:
               [ -f "$f" ] || continue
               case "$f" in
                 Config-*|*u-boot*) continue ;;
+                # 裸 Image / image-*.dtb 是内核和 dtb 的中间产物（ZTE target 的
+                # KERNELNAME 就是 "Image dtbs"），刷机用不上，不进 Release。
+                Image|Image.gz|image-*|*.dtb) rm -f "$f"; continue ;;
               esac
               base="${f%%.*}"
               ext="${f#*.}"
-              name="$(printf '%s' "$base" | grep -io "\($WRT_TARGET\).*")"
+              # ！必须带 || true：bin/targets 里除了固件还有 Image / image-*.dtb
+              # 这类辅助文件（ZTE target 的 KERNELNAME 就是 "Image dtbs"），它们名字里
+              # 没有 target 关键字。grep 没匹配到时返回 1，而 bash -e 下
+              # name="$(...)" 的赋值会直接让脚本静默退出 —— 表现为 Package Firmware
+              # 一行日志都没有就失败（2026-12-03 zte 两条 run 都栽在这里）。
+              name="$(printf '%s' "$base" | grep -io "\($WRT_TARGET\).*" || true)"
               # 上游名里已带 -full 时不再重复追加
               [[ "$name" == *full ]] && FULL_MARK=""
               # 兜底：若文件名里没有 target 关键字（多 profile 配置、或上游改名），
