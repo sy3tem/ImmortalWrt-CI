@@ -65,8 +65,9 @@ for d in $dirs; do
 	dname="$(basename "$d")"
 	case "$CFG_LC" in
 	*"$dname"*)
-		echo "[1] 设备补丁目录 $dname -> 打 $WRT_CONFIG"
-		for p in "$d"*.patch; do
+		npatch=$(ls "$d"/*.patch 2>/dev/null | wc -l)
+		echo "[1] 设备补丁目录 $dname -> 打 $WRT_CONFIG（$npatch 个补丁）"
+		for p in "$d"/*.patch; do
 			if ! apply_patch "$p"; then
 				# 变体补丁（*wifi*）打不上 = 这台机器的 Wi-Fi 试验版是半成品，
 				# 宁可失败也别发出去让人刷。
