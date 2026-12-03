@@ -56,6 +56,12 @@ CONFIG_TARGET_ROOTFS_INITRAMFS=y
 # CONFIG_WPA_MBO_SUPPORT=y
 # CONFIG_WPA_MSG_MIN_PRIORITY=3
 
+#--- 去掉 f2fs 那条链（同 HX5）----------------------------------------------
+# kmod-fs-f2fs 会拉 kmod-crypto-crc32，撞上 config-7.3 的 CONFIG_CRYPTO_CRC32=y
+# （内建、无 crc32_generic.ko），kmod 打包直接失败；G7615V2 的 overlay 也是 UBI。
+CONFIG_PACKAGE_kmod-fs-f2fs=n
+CONFIG_PACKAGE_f2fs-tools=n
+
 #--- 不带 docker / open-box（同 HX5：512 MiB 内存的光猫 + 没有 /opt 数据分区）---
 CONFIG_PACKAGE_luci-app-dockerman=n
 CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn=n

@@ -60,6 +60,16 @@ CONFIG_PACKAGE_libnetwork=n
 # 独立数据分区，/opt 不存在（PON 系列同理）。
 CONFIG_PACKAGE_open-box=n
 
+#--- 去掉 f2fs 那条链（光猫没有 eMMC）-------------------------------------
+# GENERAL.txt 里 kmod-fs-f2fs / f2fs-tools 是给 rockchip/ipq60xx 的 eMMC overlay 用的。
+# 在 ZWRT 上它会把 kmod-crypto-crc32 一起拉进来（fs.mk: DEPENDS +kmod-crypto-crc32），
+# 而这棵树的内核 config-7.3 是 CONFIG_CRYPTO_CRC32=y（直接编进内核，没有
+# crypto/crc32_generic.ko），kmod 打包阶段就报
+#   ERROR: module '.../crypto/crc32_generic.ko' is missing
+# 并让 package/kernel/linux 整个失败。光猫的 overlay 是 UBI/ubifs，用不到 f2fs。
+CONFIG_PACKAGE_kmod-fs-f2fs=n
+CONFIG_PACKAGE_f2fs-tools=n
+
 #--- 可选：ZTE 自家 IPTV 套件（二层桥 / fw4 组播代理 / MSD Hub）---------------
 # 默认不编：IPTV 走本仓库统一的 itv zone + rtp2httpd（Scripts/Inject-ITV.sh）。
 # 想换成 ZWRT 那套就把下面几行放开，同时把 GENERAL.txt 里的
