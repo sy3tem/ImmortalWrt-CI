@@ -41,6 +41,10 @@ CONFIG_PACKAGE_wireless-regdb=y
 CONFIG_PACKAGE_ucode-mod-nl80211=y
 CONFIG_PACKAGE_ucode-mod-rtnl=y
 
+#--- 去掉音频栈（没有声卡 + 7.3 的 sound.mk 还在找已删除的 snd-compress.ko）----
+CONFIG_PACKAGE_kmod-sound-core=n
+CONFIG_PACKAGE_kmod-usb-audio=n
+
 #--- 去掉 f2fs 那条链（同稳定版）--------------------------------------------
 CONFIG_PACKAGE_kmod-fs-f2fs=n
 CONFIG_PACKAGE_f2fs-tools=n

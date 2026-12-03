@@ -70,6 +70,15 @@ CONFIG_PACKAGE_open-box=n
 CONFIG_PACKAGE_kmod-fs-f2fs=n
 CONFIG_PACKAGE_f2fs-tools=n
 
+#--- 去掉音频栈（光猫没有声卡）----------------------------------------------
+# GENERAL.txt 里 kmod-sound-core / kmod-usb-audio 是给带音频接口的板子准备的。
+# 7.3 的 package/kernel/linux/modules/sound.mk 里 SOUNDCORE_FILES 还列着
+# sound/core/snd-compress.ko，而 7.3 内核里这个对象已经没了，kmod 打包阶段报
+#   ERROR: module '.../sound/core/snd-compress.ko' is missing
+# 并让 package/kernel/linux 整个失败。光猫用不到音频，整条关掉。
+CONFIG_PACKAGE_kmod-sound-core=n
+CONFIG_PACKAGE_kmod-usb-audio=n
+
 #--- 无 Wi-Fi 机型：关掉 vendor Wi-Fi 支持包（隔离）-------------------------
 # zte-mtwifi-support 在 Makefile 里是 `DEFAULT:=y if TARGET_zte`，默认会跟着
 # 每一台 zte 机型走，第一版 HX5 镜像里就带上了它。它的 preinit 有 guard
