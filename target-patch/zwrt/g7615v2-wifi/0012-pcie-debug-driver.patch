@@ -52,7 +52,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +	 */
  +	if (pcie->is_zx279132)
  +		return;
-++	dev_info(pcie->pci.dev, "phase: serdes skipped for zx279132\n");
+++	dev_info(pcie->pci.dev, "phase: serdes start (133 path)\n");
  +
  +	guard(mutex)(&zx279133_phy_mutex);
  +	if (zx279133_phy_initialized)
@@ -84,11 +84,11 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	if (pcie->pci.num_lanes == 2) {
  +		tbl = zx279133_serdes_1x2_tbl;
-@@ -582,20 +580,25 @@
+@@ -582,18 +580,23 @@
  +
  +	for (i = 0; i < tbl_len; i++)
  +		writel(tbl[i].val, pcie->phy_base + tbl[i].off);
-++	dev_info(pcie->pci.dev, "phase: PHY table start (%s, %zu writes)\n",
+++	dev_info(pcie->pci.dev, "phase: PHY table written (%s, %zu entries)\n",
 ++		 pcie->pci.num_lanes == 2 ? "1x2" : "2x1", tbl_len);
  +
  +	val = readl(pcie->phy_base + 0x000);
@@ -104,12 +104,10 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +	/* Bounded poll for PHY ready bits clearing in CSR + 0x10cc */
  +	ret = readl_poll_timeout(pcie->csr_base + ZX_PCIE_CSR_PHY_STATUS,
  +				 val, (val & lock_mask) == 0, 100, 20000);
+++	dev_info(pcie->pci.dev, "phase: PHY poll ret=%d status=0x%08x\n", ret, val);
  +	if (ret)
  +		dev_warn(pcie->pci.dev,
-++	dev_info(pcie->pci.dev, "phase: PHY poll ret=%d status=0x%08x\n", ret, val);
  +			 "PCIe SerDes status 0x%08x did not clear 0x%x\n",
- +			 val, lock_mask);
- +
 @@ -662,6 +665,8 @@
  +{
  +	struct zx279133_pcie *pcie = to_zx279133_pcie(pci);
@@ -158,11 +156,11 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	/*
  +	 * PHY, SYSCTRL, and TOPCRM blocks are shared across multiple RC ports
-@@ -850,6 +864,7 @@
+@@ -849,6 +863,7 @@
+ +	zx279133_pcie_enable_clks(pcie);
  +	platform_set_drvdata(pdev, pcie);
  +
- +	return dw_pcie_host_init(&pci->pp);
 ++	dev_info(dev, "phase: probe -> dw_pcie_host_init (lanes=%d)\n", pci->num_lanes);
+ +	return dw_pcie_host_init(&pci->pp);
  +}
  +
- +static const struct zx279133_pcie_soc_data zx279133_soc_data = {
