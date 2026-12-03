@@ -159,6 +159,9 @@ jobs:
           # 文件名里的 wifi 段：默认（带 WiFi）不加标记，只有 *-NOWIFI* 变体带 wifi-no-
           case "${WRT_CONFIG^^}" in
             *NOWIFI*) echo "WRT_WIFI_MARK=wifi-no-" >> $GITHUB_ENV ;;
+            # ZTE 的 Wi-Fi 试验版：文件名插 wifi- 段，和稳定版一眼分开
+            # （上游给两个变体的镜像名完全一样，只差时间戳，极易拿错）
+            ZWRT-*-WIFI) echo "WRT_WIFI_MARK=wifi-" >> $GITHUB_ENV ;;
             *)        echo "WRT_WIFI_MARK="         >> $GITHUB_ENV ;;
           esac
 
