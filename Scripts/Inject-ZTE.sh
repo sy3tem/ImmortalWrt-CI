@@ -67,6 +67,25 @@ for d in "$TPL"/*/; do
 	esac
 done
 
+# ---- 1b) 内核 7.3 不再有独立的 crypto/crc32_generic.ko ----------------------
+# 内核 7.3 里 CRC32 已合并进 lib/crypto 且 base config 是 CONFIG_CRYPTO_CRC32=y
+# （编译进内核，modules.builtin 里也不会列 crc32_generic.ko）。上游
+# crypto.mk 的 kmod-crypto-crc32（HIDDEN，被 kmod-fs-f2fs 依赖）仍指向这个
+# 不存在的文件，打包阶段报 "module 'crypto/crc32_generic.ko' is missing" 直接
+# 断编译（2026-12-02 ZWRT-HX5 #3 实锤）。这里把 FILES/AUTOLOAD 摘掉让它退化
+# 成空包：kmod-crypto-crc32-any 虚拟依赖照样被满足，CRC32 本身内核已内置。
+CRYPTO_MK="./package/kernel/linux/modules/crypto.mk"
+if [ -f "$CRYPTO_MK" ] && grep -q 'crypto/crc32_generic.ko' "$CRYPTO_MK"; then
+	sed -i '/^define KernelPackage\/crypto-crc32$/,/^endef$/ { /FILES:=/d; /AUTOLOAD:=/d; }' "$CRYPTO_MK"
+	if grep -q 'crypto/crc32_generic.ko' "$CRYPTO_MK"; then
+		echo "::error::crypto.mk 里 crc32_generic.ko 引用没摘干净"
+		exit 1
+	fi
+	echo "[1b] kmod-crypto-crc32 已降级为空包（内核 7.3 crc32 内置，无独立 .ko）"
+else
+	echo "[1b] crypto.mk 无 crc32_generic.ko 引用（上游可能已修），跳过"
+fi
+
 # ---- 2) 兜底 + 校验：首启默认主题 = argon ----
 mkdir -p "$ZTE_UD"
 if [ ! -f "$THEME_UD" ] || ! grep -q 'luci-static/argon' "$THEME_UD"; then
