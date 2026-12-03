@@ -60,6 +60,12 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		echo "---- image/ 下的板级定义 ----"
 		ls -l target/linux/zte/image/boards/community/ 2>/dev/null || true
 		grep -rn "Device/zte_g7615v2" target/linux/zte/image/ 2>/dev/null || true
+		echo "---- 时间线 / include 行 ----"
+		stat -c '%y  %n' tmp/.targetinfo target/linux/zte/image/Makefile \
+			target/linux/zte/image/boards/community/zte_g7615v2.mk 2>/dev/null || true
+		grep -n "boards/community" target/linux/zte/image/Makefile 2>/dev/null || true
+		echo "---- 元数据生成脚本看的设备列表（DUMP）----"
+		grep -c "Target-Profile" tmp/.targetinfo 2>/dev/null || true
 		exit 1
 	fi
 
