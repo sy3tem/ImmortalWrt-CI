@@ -19,6 +19,9 @@ set -uo pipefail
 TPL="$GITHUB_WORKSPACE/target-patch/zwrt"
 ZTE_UD="./target/linux/zte/zx279133/base-files/etc/uci-defaults"
 THEME_UD="$ZTE_UD/99-zx279133-theme-ci"
+# 所有 uci-defaults 片段统一写这里；必须在任何引用之前定义（脚本开了 set -u，
+# 2026-12-03 就是因为这个变量只在后面的段落里定义，前面引用直接 unbound 退出）。
+UDIR="./package/base-files/files/etc/uci-defaults"
 
 echo "===== Inject ZWRT (ZTE ZX279133) ====="
 
@@ -115,23 +118,28 @@ fi
 # （2026-12-03 实测：稳定版跑起来是 1.1）。这里首启兜一次：
 #   · 只有当前值还是 192.168.1.1（或带前缀的 192.168.1.1/xx）时才改；
 #   · 用户自己改过（其它值）就完全不动。
-cat > "$UDIR/99-zte-default-ip" <<'EOF'
+mkdir -p "$UDIR"
+if [ -z "${WRT_IP:-}" ]; then
+	echo "::warning::WRT_IP 为空，跳过默认 LAN IP 兜底"
+else
+	cat > "$UDIR/99-zte-default-ip" <<'EOF'
 #!/bin/sh
 [ -f /etc/config/network ] || exit 0
 [ -n "$(uci -q get network.lan)" ] || exit 0
 cur="$(uci -q get network.lan.ipaddr)"
 case "$cur" in
 192.168.1.1|192.168.1.1/*)
-	uci -q set network.lan.ipaddr="${WRT_IP_DEFAULT:-192.168.5.1}"
+	uci -q set network.lan.ipaddr="192.168.5.1"
 	uci -q commit network
 	;;
 esac
 exit 0
 EOF
-# 把 WRT_IP 烧进脚本（构建期替换，运行期不依赖环境变量）
-sed -i "s|192.168.5.1|$WRT_IP|g" "$UDIR/99-zte-default-ip"
-chmod +x "$UDIR/99-zte-default-ip"
-echo "[2b] 99-zte-default-ip installed (板级默认 1.1 -> $WRT_IP)"
+	# 把 WRT_IP 烧进脚本（构建期替换，运行期不依赖环境变量）
+	sed -i "s|192.168.5.1|$WRT_IP|g" "$UDIR/99-zte-default-ip"
+	chmod +x "$UDIR/99-zte-default-ip"
+	echo "[2b] 99-zte-default-ip installed (板级默认 1.1 -> $WRT_IP)"
+fi
 
 # ---- 3) fw4 硬件流表兜底：跟 AN7583(ponwrt) 同一个坑 ----------------------
 # 症状：能起，但 LAN 侧拿不到 IP，SSH/LuCI 全不通。
@@ -143,7 +151,6 @@ echo "[2b] 99-zte-default-ip installed (板级默认 1.1 -> $WRT_IP)"
 #       上游 target/linux/zte/zx279133/base-files/etc/uci-defaults/98-sr1010-defaults
 #       首启也会打开。两者都排在前面，这里写一个 99-zte-*（字典序在 99-fullcone-*
 #       之后）在首启最后一步关掉。要硬件卸载时再单独开。
-UDIR="./package/base-files/files/etc/uci-defaults"
 mkdir -p "$UDIR"
 cat > "$UDIR/99-zte-flow-offload-off" <<'EOF'
 #!/bin/sh
