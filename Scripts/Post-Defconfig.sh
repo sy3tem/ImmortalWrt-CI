@@ -116,6 +116,16 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		echo "post-defconfig: 无线隔离 OK（无 Wi-Fi 机型未编入任何无线栈）"
 		;;
 	esac
+
+	# ---- 去掉 WireGuard 的 LuCI 协议插件 ----------------------------------
+	# luci-proto-wireguard 来自上游 target/linux/zte/zx279133/target.mk 的
+	# DEFAULT_PACKAGES。设备配置里的 CONFIG_PACKAGE_luci-proto-wireguard=n 会被
+	# defconfig 的默认值重新拉回 =y（实测 26.12.04 两版镜像里都还在），
+	# 所以只能在 defconfig 之后硬改。kmod-wireguard / wireguard-tools 保留。
+	if grep -q '^CONFIG_PACKAGE_luci-proto-wireguard=y' .config; then
+		sed -i 's/^CONFIG_PACKAGE_luci-proto-wireguard=y/# CONFIG_PACKAGE_luci-proto-wireguard is not set/' .config
+		echo "post-defconfig: 关掉 luci-proto-wireguard（上游 DEFAULT_PACKAGES 强带）"
+	fi
 fi
 
 if [[ "${WRT_CONFIG^^}" != *NOWIFI* ]]; then
