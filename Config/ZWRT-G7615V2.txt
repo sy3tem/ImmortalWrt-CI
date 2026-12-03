@@ -1,4 +1,4 @@
-# ZWRT — ZTE ZXHN G7615V2（ZX279133 + MT7916）
+# ZWRT — ZTE ZXHN G7615V2（ZX279133 + MT7916）· 稳定版（Wi-Fi 关闭）
 #   2× Cortex-A53 / 512 MiB DDR3 / 256 MiB SPI-NAND
 #   上行 GN28L96 1G BOSA（原厂走 epondrv，所以 /etc/config/pon 默认 epon，可切 gpon）
 #   1×2.5G（RTL8226B，PHY 不响应，lan5 起不来）+ 3×1G + 双 USB
@@ -7,17 +7,14 @@
 #        原厂运行系统 kernel1 @0x1700000、U-Boot、wlan 校准全部只读保留
 #
 # 源码：fxfall/ZWRT @ master + target-patch/zwrt/g7615v2/0010-g7615v2-support.patch
-#       补丁只留板级的东西（DTS / 设备 profile / 首启默认 / 双启动链）；
-#       PCIe RC 与 Wi-Fi 驱动都用上游的：
-#         · CONFIG_PCIE_ZX279133=y 已经是 config-7.3 默认（统一 133/132 RC）
-#         · MT7916 用 vendor 的 zte-mt7916-mtwifi + zte-mtwifi-support（caldata 提取），
-#           和主线的 kmod-mt7915e 互斥
+#       补丁只留板级：DTS（pcie0/pcie1 = disabled）、设备 profile、EPON 首启默认、
+#       zwrt-boot-* 双启动链。
 #
-# 状态：**Wi-Fi 试验版**
-#   板级：EPON 默认、备槽双启动、zwrt-boot-zwrt / zwrt-boot-stock 可切回原厂（与稳定版一致）。
-#   Wi-Fi：本版第一次把 &pcie0/&pcie1 打开并编入 mtwifi，用来验证上游新的
-#   PCIe RC 在这台机器上是否还挂。起不来的话用同批的 initramfs.itb 走 TFTP 内存启动，
-#   别直接刷 sysupgrade。
+# 状态：**稳定版** —— 与本地能启动的 g7615v2-stable 对齐：
+#   · PCIe 两个根复合体都关（config-7.3 里 CONFIG_PCIE_ZX279133=y 是内建的，
+#     但 DTS 节点 disabled，不会 probe —— 旧驱动就是挂在 pcie1 探测上的）
+#   · 不装任何无线栈（mtwifi / mt76 / mac80211 / wpad 全 off）
+#   Wi-Fi 试验版在 Config/ZWRT-G7615V2-WIFI.txt + target-patch/zwrt/g7615v2-wifi/
 #
 # 其余一切以 Config/GENERAL.txt 为准（本文件排在后面，后写的覆盖先写的）。
 
@@ -34,31 +31,17 @@ CONFIG_TARGET_PER_DEVICE_ROOTFS=n
 CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
 CONFIG_TARGET_ROOTFS_INITRAMFS=y
 
-#--- Wi-Fi 栈：MT7916 vendor mtwifi ----------------------------------------
-# 上游 2026-12-03 新增的驱动组合：
-#   zte-mtwifi-support   —— 首启从只读 "wlan" 分区提取出厂校准（CRC32 校验）、
-#                           给 mtwifi 铺 /etc/wireless/l1profile.dat
-#   kmod-zte-mt7916-mtwifi —— mt_wifi 7.6.7.3，KCONFIG 里自带 CFG80211=m /
-#                           MAC80211=n / CFG80211_WEXT=y；CONFLICTS kmod-mt7915e
-# 所以这里**不能**同时开主线 mt76 那套（GENERAL.txt 也没开）。
-CONFIG_PACKAGE_zte-mtwifi-support=y
-CONFIG_PACKAGE_kmod-zte-mt7916-mtwifi=y
-# 不要加 kmod-cfg80211：它会把 mac80211 backports 拉进来，而 backports 6.18.55
-# 在 7.3 上编不过 —— net/wireless/core.c:1764 "too few arguments to function
-# 'wireless_nlevent_flush'"，整个 Compile 直接失败（2026-12-03 实测）。
-# vendor mtwifi 自带 WEXT/cfg80211 兼容层，先按上游的写法只装它本体。
+#--- Wi-Fi：稳定版一律关闭（隔离）------------------------------------------
+# 显式关掉，避免 DEFAULT_xxx 或别人的依赖把无线栈拉进来；
+# Post-Defconfig / Verify ZTE stack 的隔离门禁也会查这一组。
+CONFIG_PACKAGE_zte-mtwifi-support=n
+CONFIG_PACKAGE_kmod-zte-mt7916-mtwifi=n
 CONFIG_PACKAGE_kmod-cfg80211=n
-# 明确关掉主线无线栈，避免 CONFLICTS 打架（这两个包如果被别的依赖拉进来会报冲突）
 CONFIG_PACKAGE_kmod-mt7915e=n
 CONFIG_PACKAGE_kmod-mt7916-firmware=n
 CONFIG_PACKAGE_kmod-mt76-core=n
 CONFIG_PACKAGE_kmod-mt76-connac=n
 CONFIG_PACKAGE_kmod-mac80211=n
-# 无线工具：看 phy/接口、扫频用；wpad 等确认 AP 模式再用（vendor 驱动自带 WEXT）
-CONFIG_PACKAGE_iw=y
-CONFIG_PACKAGE_wireless-regdb=y
-CONFIG_PACKAGE_ucode-mod-nl80211=y
-CONFIG_PACKAGE_ucode-mod-rtnl=y
 
 #--- 去掉 f2fs 那条链（同 HX5）----------------------------------------------
 # kmod-fs-f2fs 会拉 kmod-crypto-crc32，撞上 config-7.3 的 CONFIG_CRYPTO_CRC32=y

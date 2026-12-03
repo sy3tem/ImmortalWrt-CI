@@ -1,28 +1,28 @@
-diff --git a/target/linux/zte/image/pon-onus.mk b/target/linux/zte/image/pon-onus.mk
---- a/target/linux/zte/image/pon-onus.mk
-+++ b/target/linux/zte/image/pon-onus.mk
-@@ -144,3 +144,24 @@
-   SUPPORTED_DEVICES += zte,g7615av5
- endef
- TARGET_DEVICES += zte_g7615av5
+diff --git a/target/linux/zte/image/boards/community/zte_g7615v2.mk b/target/linux/zte/image/boards/community/zte_g7615v2.mk
+new file mode 100644
+--- /dev/null
++++ b/target/linux/zte/image/boards/community/zte_g7615v2.mk
+@@ -0,0 +1,23 @@
++# SPDX-License-Identifier: GPL-2.0-only
++# Drop-in board for ZTE ZXHN G7615V2 (ZX279133), auto-included by
++# target/linux/zte/image/Makefile from image/boards/community/.
 +
 +# ZTE ZXHN G7615V2 (HW V2.0) - ZX279133, 512 MiB DDR3, 256 MiB SPI-NAND,
 +# RTL8226B 2.5G + 3x 1G, GN28L96 EPON BOSA, MT7916 on both PCIe root complexes.
 +#
-+# Non-destructive flash layout: the running OEM system (kernel1 @0x1700000),
-+# U-Boot, factory calibration and the OEM framework stay read-only; ZWRT uses
-+# the OEM standby "kernel2" window - a 16 MiB FIT at 0x4700000 plus a 32 MiB
-+# shared UBI at 0x5700000. U-Boot still falls back to "zxboot" whenever bootm
-+# fails, so there is always a working OEM system to return to.
++# Non-destructive flash layout: the running OEM system (kernel1), U-Boot,
++# factory calibration and the OEM framework stay read-only. ZWRT uses the OEM
++# standby window: 16 MiB FIT at 0x4700000 + 32 MiB shared UBI at 0x5700000.
++# U-Boot still falls back to "zxboot" whenever bootm fails.
 +define Device/zte_g7615v2
 +  $(Device/zte-xgpon-onu-nand-ubi)
 +  DEVICE_VENDOR := ZTE
 +  DEVICE_MODEL := ZXHN G7615V2
 +  DEVICE_DTS := zx279133-zte-g7615v2
 +  KERNEL_SIZE := 16384k
-+  # uboot-envtools drives the bootcmd chain switch (zwrt-boot-stock/-zwrt);
-+  # the vendor MT7916 driver is mutually exclusive with mainline kmod-mt7915e.
-+  DEVICE_PACKAGES += uboot-envtools zte-mtwifi-support kmod-zte-mt7916-mtwifi
++  # Wi-Fi 包由 g7615v2-wifi 叠加补丁加（0011-enable-wifi.patch），
++  # 稳定版只带启动链工具。
++  DEVICE_PACKAGES += uboot-envtools
 +  SUPPORTED_DEVICES += zte,g7615v2
 +endef
 +TARGET_DEVICES += zte_g7615v2
@@ -31,7 +31,7 @@ diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
-@@ -0,0 +1,337 @@
+@@ -0,0 +1,343 @@
 +// SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 +/*
 + * Device Tree for ZTE ZXHN G7615V2 (hardware V2.0, OEM firmware V3.0.0P1N36)
@@ -63,11 +63,13 @@ new file mode 100644
 + *              This unit is a 1G EPON ONT: /etc/config/pon defaults to
 + *              mode=epon (see the board uci-defaults).  It does NOT speak
 + *              GPON, so leaving mode=gpon keeps it stuck below O5.
-+ *  - Wi-Fi:    MediaTek MT7916 x2, one function on each PCIe root complex
-+ *              (0000:01:00.0 = 14c3:790a Gen2, 0001:01:00.0 = 14c3:7906
-+ *              Gen1). Factory calibration lives in the read-only "wlan"
-+ *              partition (/wlan/caldata); zte-mtwifi-support extracts it at
-+ *              boot, the vendor zte-mt7916-mtwifi driver binds both functions.
++ *  - Wi-Fi:    MediaTek MT7916 x2, one endpoint on each PCIe root complex
++ *              (0000:01:00.0 Gen2 @0x15200000, 0001:01:00.0 Gen1
++ *              @0x15202000, see the OEM live device tree).  Factory
++ *              calibration lives in the read-only "wlan" partition
++ *              (/wlan/caldata, 640 KiB).  ZWRT has no ZX279133 PCIe host
++ *              driver upstream yet, so this DTS does not claim &pcie0/1
++ *              and the radios stay off until that work lands.
 + *  - FTTR:     downstream mini-OLT block is exposed by the OEM kernel as
 + *              netdev "mini-olt" (same as G7615AV5).  No upstream driver.
 + *  - VoIP:     dsp_dev/voip_codec/kudp modules, TDM @0x14f07000 in the OEM
@@ -165,19 +167,7 @@ new file mode 100644
 + * /lib/firmware/mediatek/mt7916_eeprom.bin, which this port ships from the
 + * subtarget base-files (extracted from /wlan/caldata, padded to 4096 B).
 + */
-+&pcie0 {
-+	/* Unified ZX279133/ZX279132 PCIe RC (upstream kernel driver). The MT7916
-+	 * combo exposes 14c3:790a here; the vendor zte-mt7916-mtwifi driver binds
-+	 * it by PCI id, so no mediatek,mt76 child node is needed. */
-+	status = "okay";
-+};
 +
-+&pcie1 {
-+	/* Second root complex: 14c3:7906 (MT7916 main function, Gen1 on this
-+	 * board). This port used to hang the board with the old hand-rolled
-+	 * driver; it is enabled again on the upstream unified RC. */
-+	status = "okay";
-+};
 +
 +/*
 + * The RTL8226B 2.5G PHY never answers on MDIO0 PHY1 (the four internal GE
@@ -187,6 +177,20 @@ new file mode 100644
 + * so this board leaves the reset/power line to a future fix instead of
 + * guessing a GPIO that could disturb the optical path.
 + */
++&pcie0 {
++	/* ZX279133 PCIe RC (upstream unified driver). pcie0 carries 14c3:790a.
++	 * WARNING: pcie1 probe used to hang this board (AXI dead, no panic) with the
++	 * old hand-rolled driver; the unified RC is unproven here. The stable image
++	 * keeps both root complexes disabled - enable them only in *-WIFI. */
++	status = "disabled";
++};
++
++&pcie1 {
++	/* MT7916 main function (14c3:7906) is on this root complex.
++	 * Kept disabled in the stable image for the same reason as pcie0. */
++	status = "disabled";
++};
++
 +&mdio0 {
 +	status = "okay";
 +
@@ -250,7 +254,9 @@ new file mode 100644
 + *	opsd-gpios = <&gpioX n GPIO_ACTIVE_HIGH>;  (BOSA signal detect)
 + */
 +&pon_port {
-+	};
++	/delete-property/ txp-gpios;
++	/delete-property/ opsd-gpios;
++};
 +
 +/*
 + * SPI-NAND on the ZX279133 SFC.  pinctrl state name must be "active": the

@@ -67,49 +67,6 @@ for d in "$TPL"/*/; do
 	esac
 done
 
-# ---- 1b) 内核 7.3 不再有独立的 crypto/crc32_generic.ko ----------------------
-# 内核 7.3 里 CRC32 已合并进 lib/crypto 且 base config 是 CONFIG_CRYPTO_CRC32=y
-# （编译进内核，modules.builtin 里也不会列 crc32_generic.ko）。上游
-# crypto.mk 的 kmod-crypto-crc32（HIDDEN，被 kmod-fs-f2fs 依赖）仍指向这个
-# 不存在的文件，打包阶段报 "module 'crypto/crc32_generic.ko' is missing" 直接
-# 断编译（2026-12-02 ZWRT-HX5 #3 实锤）。这里把 FILES/AUTOLOAD 摘掉让它退化
-# 成空包：kmod-crypto-crc32-any 虚拟依赖照样被满足，CRC32 本身内核已内置。
-CRYPTO_MK="./package/kernel/linux/modules/crypto.mk"
-if [ -f "$CRYPTO_MK" ] && grep -q 'crypto/crc32_generic.ko' "$CRYPTO_MK"; then
-	sed -i '/^define KernelPackage\/crypto-crc32$/,/^endef$/ { /FILES:=/d; /AUTOLOAD:=/d; }' "$CRYPTO_MK"
-	if grep -q 'crypto/crc32_generic.ko' "$CRYPTO_MK"; then
-		echo "::error::crypto.mk 里 crc32_generic.ko 引用没摘干净"
-		exit 1
-	fi
-	echo "[1b] kmod-crypto-crc32 已降级为空包（内核 7.3 crc32 内置，无独立 .ko）"
-else
-	echo "[1b] crypto.mk 无 crc32_generic.ko 引用（上游可能已修），跳过"
-fi
-
-# ---- 1c) 内核 7.3 不再产出 snd-compress.ko --------------------------------
-# 7.3 的 sound/core/Kconfig 里：
-#     config SND_COMPRESS_OFFLOAD
-#             tristate
-# 没有 prompt 的符号不能从 .config 赋值，只能被具体驱动 select。于是 sound.mk
-# 的 KCONFIG 请求 =m 会被 oldconfig 静默丢掉，sound/core/ 下不产生
-# snd-compress.ko；而 SOUNDCORE_FILES / SOUNDCORE_LOAD 还列着它，打包
-# kmod-sound-core 时报 "module '.../sound/core/snd-compress.ko' is missing"
-# 直接断编译（2026-12-03 ZWRT-HX5 实锤）。
-# compress offload 本来就是「驱动 select 才有」的能力，没人 select 就没有这个
-# 模块，把引用摘掉即可，KCONFIG 那行留着无害（oldconfig 会忽略）。
-SOUND_MK="./package/kernel/linux/modules/sound.mk"
-if [ -f "$SOUND_MK" ] && grep -q 'snd-compress' "$SOUND_MK"; then
-	sed -i -e '/^[[:space:]]*snd-compress[[:space:]]*$/d' \
-	       -e '/sound\/core\/snd-compress\.ko/d' "$SOUND_MK"
-	if grep -q 'snd-compress' "$SOUND_MK"; then
-		echo "::error::sound.mk 里 snd-compress 引用没摘干净"
-		exit 1
-	fi
-	echo "[1c] kmod-sound-core 去掉 snd-compress（7.3 该符号无 prompt，不产出 .ko）"
-else
-	echo "[1c] sound.mk 无 snd-compress 引用（上游可能已修），跳过"
-fi
-
 # ---- 2) 兜底 + 校验：首启默认主题 = argon ----
 mkdir -p "$ZTE_UD"
 if [ ! -f "$THEME_UD" ] || ! grep -q 'luci-static/argon' "$THEME_UD"; then
@@ -146,10 +103,10 @@ case "$CFG_LC" in
 esac
 if [ -z "$DEV_PROFILE" ]; then
 	echo "::warning::不认识 $WRT_CONFIG 对应哪个 Device/<profile>，跳过 profile 自检"
-elif grep -q "$DEV_PROFILE" ./target/linux/zte/image/pon-onus.mk 2>/dev/null; then
+elif grep -rq "$DEV_PROFILE" ./target/linux/zte/image/ 2>/dev/null; then
 	echo "[4] 设备 profile ${DEV_PROFILE#Device/} 在位"
 else
-	echo "::error::pon-onus.mk 里没有 $DEV_PROFILE —— 设备支持补丁没打上，或者上游删了这个 profile"
+	echo "::error::target/linux/zte/image/ 里没有 $DEV_PROFILE —— 设备支持补丁没打上，或者上游删了这个 profile"
 	exit 1
 fi
 
