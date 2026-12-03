@@ -58,9 +58,15 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 	fi
 
 	missing=""
+	# MULTI_PROFILE 配置下 DEVICE_PACKAGES 不展开成 CONFIG_PACKAGE_*，只留在
+	# CONFIG_TARGET_DEVICE_PACKAGES_<target>_<sub>_DEVICE_<dev>="..." 里（装机时
+	# 照样强制安装）。两种写法都认，避免误判。
+	devpkgs="$(grep -h '^CONFIG_TARGET_DEVICE_PACKAGES_' .config 2>/dev/null | tr '\n' ' ')"
 	for sym in kmod-zte-npu kmod-zte-fnoffload zte-core \
 		kmod-zte-direct-ge kmod-zte-npu-pon zte-pon-tools; do
-		grep -q "^CONFIG_PACKAGE_${sym}=y" .config || missing="$missing $sym"
+		grep -q "^CONFIG_PACKAGE_${sym}=y" .config && continue
+		printf '%s' "$devpkgs" | grep -qE "(^|[ \"])${sym}([ \"\$]|$)" && continue
+		missing="$missing $sym"
 	done
 	if [ -n "$missing" ]; then
 		echo "::error::ZWRT 缺少 ZTE 包:$missing"

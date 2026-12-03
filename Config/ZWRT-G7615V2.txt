@@ -24,10 +24,14 @@
 #--- target ---
 CONFIG_TARGET_zte=y
 CONFIG_TARGET_zte_zx279133=y
-# 本地稳定版就是这个写法（multi-profile + 设备符号），照抄：
-# G7615V2 走的是 multi-profile 路径下 USES_SEPARATE_INITRAMFS 的 initramfs 拆分。
-CONFIG_TARGET_MULTI_PROFILE=y
-CONFIG_TARGET_DEVICE_zte_zx279133_DEVICE_zte_g7615v2=y
+# 单 profile：一台设备一个配置，用不上 multi-profile。
+# 注意除了内存/体积，这还决定了 DEVICE_PACKAGES 会不会展开成 CONFIG_PACKAGE_*：
+#   MULTI_PROFILE=y 时只生成 CONFIG_TARGET_DEVICE_PACKAGES_...（装机时强制安装，
+#   但 .config 里看不到），Config.in 里的 select PACKAGE_kmod-zte-* 也不会触发；
+#   MULTI_PROFILE=n 时才是常规的 profile 选择，ZTE 栈会正常出现在 .config 里。
+CONFIG_TARGET_MULTI_PROFILE=n
+CONFIG_TARGET_PER_DEVICE_ROOTFS=n
+CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
 CONFIG_TARGET_ROOTFS_INITRAMFS=y
 
 #--- Wi-Fi 栈：MT7916 vendor mtwifi ----------------------------------------
