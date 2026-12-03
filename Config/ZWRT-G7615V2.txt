@@ -43,9 +43,11 @@ CONFIG_TARGET_ROOTFS_INITRAMFS=y
 # 所以这里**不能**同时开主线 mt76 那套（GENERAL.txt 也没开）。
 CONFIG_PACKAGE_zte-mtwifi-support=y
 CONFIG_PACKAGE_kmod-zte-mt7916-mtwifi=y
-# vendor 驱动的 KCONFIG 里是 CFG80211=m，cfg80211.ko 本身要由主线 kmod 包带上，
-# 否则 mt_wifi.ko insmod 会 unknown symbol（2026-12-03 第一版镜像缺这个）。
-CONFIG_PACKAGE_kmod-cfg80211=y
+# 不要加 kmod-cfg80211：它会把 mac80211 backports 拉进来，而 backports 6.18.55
+# 在 7.3 上编不过 —— net/wireless/core.c:1764 "too few arguments to function
+# 'wireless_nlevent_flush'"，整个 Compile 直接失败（2026-12-03 实测）。
+# vendor mtwifi 自带 WEXT/cfg80211 兼容层，先按上游的写法只装它本体。
+CONFIG_PACKAGE_kmod-cfg80211=n
 # 明确关掉主线无线栈，避免 CONFLICTS 打架（这两个包如果被别的依赖拉进来会报冲突）
 CONFIG_PACKAGE_kmod-mt7915e=n
 CONFIG_PACKAGE_kmod-mt7916-firmware=n
