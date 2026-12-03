@@ -67,6 +67,16 @@ for d in "$TPL"/*/; do
 	esac
 done
 
+# 设备补丁会在 image/ 下新增/修改 .mk（比如 boards/community/zte_g7615v2.mk）。
+# feeds update 那一步已经生成过 tmp/.targetinfo，`make defconfig` 不会因为一个新
+# 的 wildcard 文件而重扫，结果设备 profile 根本不在 Kconfig 里，defconfig 静默丢掉
+# CONFIG_TARGET_*_DEVICE_*，最后 Post-Defconfig 报「没有选中任何设备」。
+# 清掉 metadata，强制 defconfig 重新生成。
+if [ -d ./tmp ]; then
+	rm -f ./tmp/.targetinfo ./tmp/.config-target.in 2>/dev/null || true
+	echo "[1] 清掉 tmp/.targetinfo（设备元数据会重新生成）"
+fi
+
 # ---- 2) 兜底 + 校验：首启默认主题 = argon ----
 mkdir -p "$ZTE_UD"
 if [ ! -f "$THEME_UD" ] || ! grep -q 'luci-static/argon' "$THEME_UD"; then
