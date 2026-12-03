@@ -1,7 +1,7 @@
 diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
 --- a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
 +++ b/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch
-@@ -35,19 +35,7 @@
+@@ -35,19 +35,19 @@
   # pci_root.c driver but don't support standard ECAM config access.
  --- /dev/null
  +++ b/drivers/pci/controller/dwc/pcie-zx279133.c
@@ -18,11 +18,23 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
 -+ *  - ZX279132: 3x controllers (pcie0 @ 0x15200000, pcie1 @ 0x15204000,
 -+ *    pcie2 @ 0x15202000) sharing the tri-lane PCIe SerDes PHY @ 0x15206000
 -+ *    initialized by U-Boot prior to Linux handoff.
-+@@ -0,0 +1,873 @@
++@@ -0,0 +1,885 @@
+++// SPDX-License-Identifier: GPL-2.0-only
+++/*
+++ * PCIe Root Complex and MSI controller driver for ZTE ZX279133 / ZX279132 SoCs
+++ *
+++ * Hardware architecture:
+++ *  - DesignWare PCIe RC core with per-controller CSR, DBI, outbound Config/IO/MEM
+++ *    windows, and 1 GiB coherent inbound DMA window @ 0x80000000.
+++ *  - ZX279133: 2x controllers (pcie0 @ 0x15200000, pcie1 @ 0x15202000) sharing
+++ *    the dual-lane PCIe SerDes PHY @ 0x15204000.
+++ *  - ZX279132: 3x controllers (pcie0 @ 0x15200000, pcie1 @ 0x15204000,
+++ *    pcie2 @ 0x15202000) sharing the tri-lane PCIe SerDes PHY @ 0x15206000
+++ *    initialized by U-Boot prior to Linux handoff.
  + *  - Dedicated MSI vector-slave routing per RC: each of the 32 DesignWare
  + *    iMSI-RX status bits (DBI + 0x830) wires 1:1 to 32 consecutive GICv3 SPIs
  + *    declared in the companion msi-controller DT node ("msi_num").
-@@ -521,6 +509,7 @@
+@@ -521,6 +521,7 @@
  +
  +	if (!pcie->top_base)
  +		return;
@@ -30,7 +42,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	val = readl(pcie->top_base + ZX_TOP_CLK_GATE3);
  +	if ((val & (ZX_TOP_PCIE_PCLK_EN | ZX_TOP_PCIE_CCI_ACLK_EN)) !=
-@@ -529,6 +518,8 @@
+@@ -529,6 +530,8 @@
  +		writel(val, pcie->top_base + ZX_TOP_CLK_GATE3);
  +		udelay(20);
  +	}
@@ -39,7 +51,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +}
  +
  +static void zx279133_pcie_serdes_init_once(struct zx279133_pcie *pcie)
-@@ -537,6 +528,8 @@
+@@ -537,6 +540,8 @@
  +	size_t tbl_len, i;
  +	u32 val, lock_mask;
  +	int ret;
@@ -48,7 +60,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	/*
  +	 * ZX279132 uses a distinct 3-lane SerDes @ 0x15206000 already calibrated
-@@ -544,10 +537,12 @@
+@@ -544,10 +549,12 @@
  +	 */
  +	if (pcie->is_zx279132)
  +		return;
@@ -61,7 +73,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	/* Preserve live link if bootloader/kexec already trained this RC */
  +	if (readl(pcie->csr_base + ZX_PCIE_CSR_LINK_STATUS) &
-@@ -555,12 +550,14 @@
+@@ -555,12 +562,14 @@
  +		zx279133_phy_initialized = true;
  +		return;
  +	}
@@ -76,7 +88,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	/* Pulse TOPCRM + 0x60 BIT(6) low 500 us -> high 500 us */
  +	val = readl(pcie->top_base + ZX_TOP_RESET_CTRL);
-@@ -569,6 +566,7 @@
+@@ -569,6 +578,7 @@
  +	val = readl(pcie->top_base + ZX_TOP_RESET_CTRL);
  +	writel(val | ZX_TOP_PCIE_PHY_RSTN, pcie->top_base + ZX_TOP_RESET_CTRL);
  +	usleep_range(500, 600);
@@ -84,7 +96,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	if (pcie->pci.num_lanes == 2) {
  +		tbl = zx279133_serdes_1x2_tbl;
-@@ -582,18 +580,23 @@
+@@ -582,18 +592,23 @@
  +
  +	for (i = 0; i < tbl_len; i++)
  +		writel(tbl[i].val, pcie->phy_base + tbl[i].off);
@@ -108,7 +120,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +	if (ret)
  +		dev_warn(pcie->pci.dev,
  +			 "PCIe SerDes status 0x%08x did not clear 0x%x\n",
-@@ -662,6 +665,8 @@
+@@ -662,6 +677,8 @@
  +{
  +	struct zx279133_pcie *pcie = to_zx279133_pcie(pci);
  +	u32 val;
@@ -117,7 +129,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	zx279133_pcie_program_msi_hw(pcie);
  +
-@@ -669,6 +674,8 @@
+@@ -669,6 +686,8 @@
  +		val = readl(pcie->sys_base + pcie->ltssm_off);
  +		writel(val | ZX_SYS_LTSSM_EN, pcie->sys_base + pcie->ltssm_off);
  +	}
@@ -126,7 +138,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	return 0;
  +}
-@@ -695,8 +702,12 @@
+@@ -695,8 +714,12 @@
  +	struct zx279133_pcie *pcie = to_zx279133_pcie(pci);
  +	u32 val, target_speed = 0;
  +
@@ -139,7 +151,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	if (pci->max_link_speed < 1 &&
  +	    !of_property_read_u32(pci->dev->of_node, "target-speed",
-@@ -771,6 +782,7 @@
+@@ -771,6 +794,7 @@
  +	pci->ops = &zx279133_dw_pcie_ops;
  +	pci->pp.ops = &zx279133_pcie_host_ops;
  +	pcie->is_zx279132 = soc->is_zx279132;
@@ -147,7 +159,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	ret = zx279133_pcie_bind_msi(pcie);
  +	if (ret)
-@@ -799,6 +811,8 @@
+@@ -799,6 +823,8 @@
  +				     "unexpected CSR base %pa\n",
  +				     &pcie->csr_phys);
  +	}
@@ -156,7 +168,7 @@ diff --git a/target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch b/target/l
  +
  +	/*
  +	 * PHY, SYSCTRL, and TOPCRM blocks are shared across multiple RC ports
-@@ -849,6 +863,7 @@
+@@ -849,6 +875,7 @@
  +	zx279133_pcie_enable_clks(pcie);
  +	platform_set_drvdata(pdev, pcie);
  +

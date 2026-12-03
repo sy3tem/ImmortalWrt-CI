@@ -89,6 +89,29 @@ for d in $dirs; do
 	esac
 done
 
+# ---- 1d) Wi-Fi 变体：242 补丁的 PCIe 段必须结构完整 -----------------------
+# 0012 改的是「补丁里的补丁」——给上游 242 的 pcie-zx279133.c 段插 phase 打点。
+# 这种嵌套 diff 一旦 hunk 头/行数算错，就会把内层 `++// SPDX` 这层壳吃掉，
+# 落盘的 C 文件第一行变成 " *  - Dedicated ..."，编译报
+#   pcie-zx279133.c:1:5: error: expected identifier or '(' before '-' token
+# 上游 242 内容一变也会重演。这里直接验落盘结果，不等 C 编译器来告诉我们。
+case "$CFG_LC" in
+*wifi*)
+	P242="./target/linux/zte/patches-7.3/242-pci-zx279133-pcie.patch"
+	if [ -f "$P242" ]; then
+		HDR=$(awk '/^\+\+\+ b\/drivers\/pci\/controller\/dwc\/pcie-zx279133\.c$/{getline; print; exit}' "$P242")
+		FIRST=$(awk '/^\+\+\+ b\/drivers\/pci\/controller\/dwc\/pcie-zx279133\.c$/{getline; getline; print; exit}' "$P242")
+		if [ "$HDR" != "@@ -0,0 +1,885 @@" ] || [ "$FIRST" != "+// SPDX-License-Identifier: GPL-2.0-only" ]; then
+			echo "::error::242 的 pcie 段被 0012 打坏（hunk=$HDR first=$FIRST）"
+			exit 1
+		fi
+		echo "[1d] 242 pcie 段结构 OK（885 行，首行 SPDX）"
+	else
+		echo "::warning::没找到 $P242，Wi-Fi 变体的 PCIe 打点没落盘"
+	fi
+	;;
+esac
+
 # 设备补丁会在 image/ 下新增/修改 .mk（比如 boards/community/zte_g7615v2.mk）。
 # feeds update 那一步已经生成过 tmp/.targetinfo，`make defconfig` 不会因为一个新
 # 的 wildcard 文件而重扫，结果设备 profile 根本不在 Kconfig 里，defconfig 静默丢掉
