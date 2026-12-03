@@ -53,13 +53,30 @@ for p in "$TPL"/*.patch; do
 	apply_patch "$p" || true
 done
 
-for d in "$TPL"/*/; do
+# 设备补丁目录必须按「基座在前、叠加在后」的顺序打：g7615v2 先于 g7615v2-wifi。
+# bash 的 glob 排序受 locale 影响，en_US.UTF-8 下 "-" 会被忽略，实测出现
+# g7615v2-wifi 排在 g7615v2 之前、叠加补丁找不到基座刚生成的文件而失败
+# （2026-12-03 run 47090176684 就是这样编出一个「Wi-Fi 包在、pcie 却是 disabled」
+#  的半成品）。用 LC_ALL=C 强制字节序。
+dirs="$(printf '%s\n' "$TPL"/*/ | LC_ALL=C sort)"
+for d in $dirs; do
 	[ -d "$d" ] || continue
 	dname="$(basename "$d")"
 	case "$CFG_LC" in
 	*"$dname"*)
 		echo "[1] 设备补丁目录 $dname -> 打 $WRT_CONFIG"
-		for p in "$d"*.patch; do apply_patch "$p" || true; done
+		for p in "$d"*.patch; do
+			if ! apply_patch "$p"; then
+				# 变体补丁（*wifi*）打不上 = 这台机器的 Wi-Fi 试验版是半成品，
+				# 宁可失败也别发出去让人刷。
+				case "$dname" in
+				*wifi*)
+					echo "::error::变体补丁 $(basename "$p") 打不上，$WRT_CONFIG 会编成半成品，中止"
+					exit 1
+					;;
+				esac
+			fi
+		done
 		;;
 	*)
 		echo "[1] 跳过设备补丁 $dname（$WRT_CONFIG 不匹配）"
