@@ -162,6 +162,8 @@ jobs:
             # ZTE 的 Wi-Fi 试验版：文件名插 wifi- 段，和稳定版一眼分开
             # （上游给两个变体的镜像名完全一样，只差时间戳，极易拿错）
             ZWRT-*-WIFI) echo "WRT_WIFI_MARK=wifi-" >> $GITHUB_ENV ;;
+            # 开源 mt76 变体：wifi-mt76-，和 vendor mtwifi 的 wifi- 分开
+            ZWRT-*-MT76) echo "WRT_WIFI_MARK=wifi-mt76-" >> $GITHUB_ENV ;;
             *)        echo "WRT_WIFI_MARK="         >> $GITHUB_ENV ;;
           esac
 

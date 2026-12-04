@@ -1,0 +1,55 @@
+# ZWRT - ZTE ZXHN G7615V2 (ZX279133 + MT7916) - 开源 mt76 变体
+#
+# 与 ZWRT-G7615V2-WIFI（vendor mtwifi）互斥，二选一：
+#   开源路线：kmod-mt7915e + kmod-mt7916-firmware + 主线 mac80211/cfg80211
+#   校准数据仍由 zte-mtwifi-support 从只读 "wlan" 分区提取（mt7916 eeprom）。
+#
+# 注意：backports-6.18.55 与 Linux 7.3 目前有独立编译兼容问题
+# （net/wireless/core.c: wireless_nlevent_flush() 签名变化），上游尚未修；
+# 这版可能编不过。编过的话由 mt7915e 绑定（lspci 应看到 14c3:7906/790a）。
+
+#--- target ---
+CONFIG_TARGET_zte=y
+CONFIG_TARGET_zte_zx279133=y
+CONFIG_TARGET_MULTI_PROFILE=n
+CONFIG_TARGET_PER_DEVICE_ROOTFS=n
+CONFIG_TARGET_zte_zx279133_DEVICE_zte_g7615v2=y
+CONFIG_TARGET_ROOTFS_INITRAMFS=y
+
+#--- 无线：主线 mt76 ---------------------------------------------------------
+CONFIG_PACKAGE_kmod-mt7915e=y
+CONFIG_PACKAGE_kmod-mt7916-firmware=y
+CONFIG_PACKAGE_zte-mtwifi-support=y
+CONFIG_PACKAGE_wpad-openssl=y
+CONFIG_PACKAGE_iw=y
+CONFIG_PACKAGE_wireless-regdb=y
+CONFIG_PACKAGE_ucode-mod-nl80211=y
+CONFIG_PACKAGE_ucode-mod-rtnl=y
+
+#--- 关掉 vendor mtwifi（与 mt7915e 冲突）------------------------------------
+CONFIG_PACKAGE_kmod-zte-mt7916-mtwifi=n
+
+#--- 引导链：fw_printenv / fw_setenv 给 zwrt-boot-* 用 -----------------------
+CONFIG_PACKAGE_uboot-envtools=y
+
+#--- 去掉音频栈（没有声卡 + 7.3 的 sound.mk 还在找已删除的 snd-compress.ko）----
+CONFIG_PACKAGE_kmod-sound-core=n
+CONFIG_PACKAGE_kmod-usb-audio=n
+
+#--- 去掉 WireGuard 的 LuCI 协议插件（上游 DEFAULT_PACKAGES 强带）-------------
+CONFIG_PACKAGE_luci-proto-wireguard=n
+
+#--- 去掉 f2fs 那条链 -------------------------------------------------------
+CONFIG_PACKAGE_kmod-fs-f2fs=n
+CONFIG_PACKAGE_f2fs-tools=n
+
+#--- 不带 docker / open-box -------------------------------------------------
+CONFIG_PACKAGE_luci-app-dockerman=n
+CONFIG_PACKAGE_luci-i18n-dockerman-zh-cn=n
+CONFIG_PACKAGE_docker=n
+CONFIG_PACKAGE_dockerd=n
+CONFIG_PACKAGE_containerd=n
+CONFIG_PACKAGE_runc=n
+CONFIG_PACKAGE_tini=n
+CONFIG_PACKAGE_libnetwork=n
+CONFIG_PACKAGE_open-box=n

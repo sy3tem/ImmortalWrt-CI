@@ -1,0 +1,197 @@
+diff --git a/target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm b/target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm
+new file mode 100755
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/etc/init.d/zwrt-boot-confirm
+@@ -0,0 +1,37 @@
++#!/bin/sh /etc/rc.common
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# Re-arm the ZWRT U-Boot chain once userspace is healthy.
++#
++# bootcmd runs "run zwrt_arm1; zxboot"; zwrt_arm1 first rewrites bootcmd to
++# "run zwrt_arm2" and then boots ZWRT.  If this service never runs, the next
++# boot falls back through zwrt_arm2 to the OEM system after one retry.  So a
++# successful boot must restore the first attempt.
++
++START=95
++
++start() {
++	ENV_CFG=/tmp/fw_env.config
++
++	[ -r /proc/mtd ] || return 0
++	grep -qF '"u-boot-env"' /proc/mtd 2>/dev/null || return 0
++	command -v fw_setenv >/dev/null 2>&1 || return 0
++
++	/usr/sbin/zwrt-env-init-cfg "$ENV_CFG" >/dev/null 2>&1 || return 0
++
++	cur="$(fw_printenv -c "$ENV_CFG" -n bootcmd 2>/dev/null)" || return 0
++	case "$cur" in
++	*zwrt_arm2*)
++		fw_setenv -c "$ENV_CFG" bootcmd 'run zwrt_arm1; zxboot' || {
++			logger -t zwrt-boot-confirm "failed to restore bootcmd"
++			return 0
++		}
++		logger -t zwrt-boot-confirm \
++			"healthy (prev='$cur'); restored bootcmd='run zwrt_arm1; zxboot'"
++		echo "zwrt-boot-confirm: healthy, bootcmd re-armed"
++		;;
++	*)
++		logger -t zwrt-boot-confirm "nothing to do (bootcmd='$cur')"
++		;;
++	esac
++}
+diff --git a/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt
+new file mode 100755
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-zwrt
+@@ -0,0 +1,79 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# zwrt-boot-zwrt - arm the U-Boot environment chain that boots the ZWRT FIT.
++#
++# The chain is self-healing.  bootcmd always runs one ZWRT attempt and then
++# falls through to the untouched OEM chainloader ("zxboot"):
++#
++#   bootcmd   = run zwrt_arm1; zxboot
++#   zwrt_arm1 = run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot
++#   zwrt_arm2 = run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot
++#   zwrt_try1 = setenv bootcmd run zwrt_arm2
++#   zwrt_try2 = setenv bootcmd zxboot
++#
++# So: attempt #1 arms attempt #2 and boots ZWRT.  If ZWRT never reaches
++# userspace the next boot is attempt #2, which permanently restores
++# bootcmd=zxboot and boots the OEM system after one last ZWRT try.  When ZWRT
++# does reach userspace, /etc/init.d/zwrt-boot-confirm re-arms attempt #1.
++#
++# The load offset/length are derived from the running device tree, so the
++# same script works for any board whose DT keeps the FIT in the "kernel"
++# MTD partition.
++
++set -eu
++
++ENV_CFG=/tmp/fw_env.config
++LOADADDR=0x88000000
++FIT_CONFIG=config-1
++
++mtd_index_by_label() {
++	grep -F "\"$1\"" /proc/mtd 2>/dev/null |
++		sed -n 's/^mtd\([0-9][0-9]*\):.*/\1/p' | head -n 1
++}
++
++command -v fw_setenv >/dev/null 2>&1 || {
++	echo "zwrt-boot-zwrt: uboot-envtools (fw_setenv) is missing" >&2
++	exit 1
++}
++
++/usr/sbin/zwrt-env-init-cfg "$ENV_CFG" >/dev/null
++
++kidx="$(mtd_index_by_label kernel)"
++[ -n "$kidx" ] || {
++	echo "zwrt-boot-zwrt: no \"kernel\" MTD partition" >&2
++	exit 1
++}
++
++koff="$(cat "/sys/class/mtd/mtd$kidx/offset" 2>/dev/null)"
++[ -n "$koff" ] || {
++	echo "zwrt-boot-zwrt: cannot read /sys/class/mtd/mtd$kidx/offset" >&2
++	exit 1
++}
++
++# Read the whole 16 MiB slot: U-Boot has no way to know the FIT length.
++ksize="$(cat "/sys/class/mtd/mtd$kidx/size" 2>/dev/null)"
++[ -n "$ksize" ] || ksize=16777216
++
++load="nand read $LOADADDR $(printf '0x%x' "$koff") $(printf '0x%x' "$ksize")"
++boot="bootm $LOADADDR#$FIT_CONFIG"
++
++fw_setenv -c "$ENV_CFG" -s - <<EOF
++zwrt_load $load
++zwrt_boot $boot
++zwrt_save saveenv
++zwrt_try1 setenv bootcmd run zwrt_arm2
++zwrt_try2 setenv bootcmd zxboot
++zwrt_arm1 run zwrt_try1 zwrt_save zwrt_load zwrt_boot; zxboot
++zwrt_arm2 run zwrt_try2 zwrt_save zwrt_load zwrt_boot; zxboot
++bootcmd run zwrt_arm1; zxboot
++EOF
++
++cur="$(fw_printenv -c "$ENV_CFG" -n bootcmd)"
++[ "$cur" = "run zwrt_arm1; zxboot" ] || {
++	echo "zwrt-boot-zwrt: readback mismatch: bootcmd=$cur" >&2
++	exit 1
++}
++
++echo "zwrt-boot-zwrt: armed ($load; $boot); bootcmd=$cur"
++echo "Run 'reboot' to boot ZWRT.  If it fails twice, U-Boot returns to the OEM system."
+diff --git a/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock
+new file mode 100755
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-boot-stock
+@@ -0,0 +1,30 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# zwrt-boot-stock - hand the boot chain back to the untouched OEM system.
++#
++# bootcmd=zxboot is the OEM chainloader: on G7615V2 it boots the active OEM
++# kernel at SPI-NAND 0x1700000 with its JFFS2 rootfs.  ZWRT must never touch
++# that window, which is why it is installed into the standby slot instead.
++
++set -eu
++
++ENV_CFG=/tmp/fw_env.config
++
++command -v fw_setenv >/dev/null 2>&1 || {
++	echo "zwrt-boot-stock: uboot-envtools (fw_setenv) is missing" >&2
++	exit 1
++}
++
++/usr/sbin/zwrt-env-init-cfg "$ENV_CFG" >/dev/null
++
++fw_setenv -c "$ENV_CFG" bootcmd zxboot
++
++cur="$(fw_printenv -c "$ENV_CFG" -n bootcmd)"
++[ "$cur" = "zxboot" ] || {
++	echo "zwrt-boot-stock: readback mismatch: bootcmd=$cur" >&2
++	exit 1
++}
++
++echo "zwrt-boot-stock: bootcmd=zxboot (OEM system). Run 'reboot' to switch back."
++echo "Re-arm ZWRT later with 'zwrt-boot-zwrt'."
+diff --git a/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg
+new file mode 100755
+--- /dev/null
++++ b/target/linux/zte/zx279133/base-files/usr/sbin/zwrt-env-init-cfg
+@@ -0,0 +1,31 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0-only
++#
++# zwrt-env-init-cfg - write an fw_env.config for the ZWRT U-Boot environment.
++#
++# ZTE ZX279133 ONUs keep a single 128 KiB U-Boot environment block inside the
++# OEM "u-boot" area (G7615V2: SPI-NAND offset 0x280000).  Its layout is a
++# plain U-Boot env: u32 CRC32 over bytes [4..0x20000] followed by
++# key=value\0 entries.  The MTD index of that block changes per board/DT
++# revision, so fw_printenv/fw_setenv need a config generated at runtime.
++#
++# Usage: zwrt-env-init-cfg [OUTPUT]     (default /tmp/fw_env.config)
++
++set -eu
++
++OUT="${1:-/tmp/fw_env.config}"
++
++mtd_index_by_label() {
++	grep -F "\"$1\"" /proc/mtd 2>/dev/null |
++		sed -n 's/^mtd\([0-9][0-9]*\):.*/\1/p' | head -n 1
++}
++
++index="$(mtd_index_by_label u-boot-env)"
++if [ -z "$index" ]; then
++	echo "zwrt-env-init-cfg: no \"u-boot-env\" MTD partition on this board" >&2
++	exit 1
++fi
++
++# device            offset  env-size  sector-size
++printf '/dev/mtd%s 0x0 0x20000 0x20000\n' "$index" > "$OUT"
++echo "zwrt-env-init-cfg: /dev/mtd$index -> $OUT"

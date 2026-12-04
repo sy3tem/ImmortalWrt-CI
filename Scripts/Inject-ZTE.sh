@@ -143,16 +143,18 @@ else
 fi
 
 # ---- 2b) 默认 LAN IP 兜底：把板级默认 192.168.1.1 统一成 CI 基线 ----------
-# 镜像里的 config_generate 已经被 Settings.sh 改成 WRT_IP，但 sysupgrade 会保留
-# 旧的 /etc/config —— 从原厂或旧镜像升级上来的机器仍然停在 192.168.1.1
-# （2026-12-03 实测：稳定版跑起来是 1.1）。这里首启兜一次：
-#   · 只有当前值还是 192.168.1.1（或带前缀的 192.168.1.1/xx）时才改；
-#   · 用户自己改过（其它值）就完全不动。
+# 镜像里的 config_generate 已经是 WRT_IP（实测 16.41.39 里确实是 192.168.5.1），
+# 但上游 package/zte/zte-pon-tools/files/99-zte-onu-network 会在首启**再写一次**
+#   uci set network.lan.ipaddr=192.168.1.1
+# 而 uci-defaults 按文件名排序执行：99-zte-default-ip < 99-zte-onu-network，
+# 所以我们原来那个脚本先跑、被上游随后覆盖回 1.1 —— 这就是"IP 仍然是 1.1"的原因。
+# 改成 99-zz-* 排在最后执行，只在上游写完之后再校正一次。
 mkdir -p "$UDIR"
+rm -f "$UDIR/99-zte-default-ip"
 if [ -z "${WRT_IP:-}" ]; then
 	echo "::warning::WRT_IP 为空，跳过默认 LAN IP 兜底"
 else
-	cat > "$UDIR/99-zte-default-ip" <<'EOF'
+	cat > "$UDIR/99-zz-zte-default-ip" <<'EOF'
 #!/bin/sh
 [ -f /etc/config/network ] || exit 0
 [ -n "$(uci -q get network.lan)" ] || exit 0
@@ -166,10 +168,58 @@ esac
 exit 0
 EOF
 	# 把 WRT_IP 烧进脚本（构建期替换，运行期不依赖环境变量）
-	sed -i "s|192.168.5.1|$WRT_IP|g" "$UDIR/99-zte-default-ip"
-	chmod +x "$UDIR/99-zte-default-ip"
-	echo "[2b] 99-zte-default-ip installed (板级默认 1.1 -> $WRT_IP)"
+	sed -i "s|192.168.5.1|$WRT_IP|g" "$UDIR/99-zz-zte-default-ip"
+	chmod +x "$UDIR/99-zz-zte-default-ip"
+	echo "[2b] 99-zz-zte-default-ip installed (排在上游 99-zte-onu-network 之后，1.1 -> $WRT_IP)"
 fi
+
+# ---- 2c) 产品名 + mtwifi .dat 的 SSID 字段 ---------------------------------
+# P6：/etc/openwrt_release 里 OPENWRT_DEVICE_PRODUCT=Generic，改成机型名。
+cat > "$UDIR/98-zte-product-name" <<'EOF'
+#!/bin/sh
+[ -f /etc/openwrt_release ] || exit 0
+. /tmp/sysinfo/board_name 2>/dev/null || true
+board="$(cat /tmp/sysinfo/board_name 2>/dev/null)"
+case "$board" in
+zte,g7615v2) product="ZXHN G7615V2" ;;
+zte,g7615*)  product="ZXHN G7615" ;;
+*) exit 0 ;;
+esac
+sed -i "s/^OPENWRT_DEVICE_PRODUCT=.*/OPENWRT_DEVICE_PRODUCT=\"$product\"/" /etc/openwrt_release
+exit 0
+EOF
+chmod +x "$UDIR/98-zte-product-name"
+echo "[2c] 98-zte-product-name installed"
+
+# P4：出厂 .dat 只有 SSID1=，驱动不认；同时写 SSID= 才会出现在 beacon 里。
+# 只在闭源 mtwifi 变体上装（配置名含 wifi 且不含 mt76）。
+case "$CFG_LC" in
+*wifi*)
+	case "$CFG_LC" in
+	*mt76*) : ;;
+	*)
+		cat > "$UDIR/97-zte-mtwifi-ssid" <<'EOF'
+#!/bin/sh
+fixed=0
+for f in /etc/wireless/mediatek/*.dat /etc/wireless/*.dat; do
+	[ -f "$f" ] || continue
+	if ! grep -q '^SSID=' "$f" && grep -q '^SSID1=' "$f"; then
+		sed -i 's/^SSID1=\(.*\)$/SSID1=\1\nSSID=\1/' "$f"
+		fixed=1
+	fi
+done
+[ "$fixed" = 1 ] || exit 0
+# .dat 只在驱动 init 时读取：重载一次让 SSID 立刻生效（只做一次）
+[ -x /etc/init.d/zte-mtwifi-caldata ] && /etc/init.d/zte-mtwifi-caldata restart >/dev/null 2>&1
+rmmod mt_wifi 2>/dev/null; modprobe mt_wifi 2>/dev/null
+exit 0
+EOF
+		chmod +x "$UDIR/97-zte-mtwifi-ssid"
+		echo "[2c] 97-zte-mtwifi-ssid installed (vendor mtwifi only)"
+		;;
+	esac
+	;;
+esac
 
 # ---- 3) fw4 硬件流表兜底：跟 AN7583(ponwrt) 同一个坑 ----------------------
 # 症状：能起，但 LAN 侧拿不到 IP，SSH/LuCI 全不通。
