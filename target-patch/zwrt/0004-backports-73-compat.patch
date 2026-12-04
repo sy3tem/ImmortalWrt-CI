@@ -2,7 +2,7 @@ diff --git a/target/linux/zte/patches-7.3/999-cfg80211-headers.patch b/target/li
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/zte/patches-7.3/999-cfg80211-headers.patch
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,31 @@
 +--- a/include/linux/netdevice.h
 ++++ b/include/linux/netdevice.h
 +@@ -2379,7 +2379,7 @@
@@ -16,8 +16,7 @@ new file mode 100644
 + #if IS_ENABLED(CONFIG_IEEE802154) || IS_ENABLED(CONFIG_6LOWPAN)
 +--- a/net/wireless/Kconfig
 ++++ b/net/wireless/Kconfig
-+@@ -22,6 +22,7 @@
-+ 	# may need to update this when certificates are changed and are
++@@ -23,6 +23,7 @@
 + 	# using a different algorithm, though right now they shouldn't
 + 	# (this is here rather than below to allow it to be a module)
 + 	select CRYPTO_SHA256 if CFG80211_USE_KERNEL_REGDB_KEYS
@@ -25,28 +24,24 @@ new file mode 100644
 + 	help
 + 	  cfg80211 is the Linux wireless LAN (802.11) configuration API.
 + 	  Enable this if you have a wireless device.
-+@@ -33,6 +34,9 @@
++@@ -32,6 +33,9 @@
++ 	  https://wireless.wiki.kernel.org/en/developers/Documentation/cfg80211
 + 
 + 	  When built as a module it will be called cfg80211.
-+ 
+++
 ++config CFG80211_HEADERS
 ++	bool "cfg80211 - headers support"
-++
++ 
 + if CFG80211
 + 
-+ config NL80211_TESTMODE
 diff --git a/package/kernel/mac80211/patches/subsys/999-wireless-nlevent-flush-net.patch b/package/kernel/mac80211/patches/subsys/999-wireless-nlevent-flush-net.patch
 new file mode 100644
 --- /dev/null
 +++ b/package/kernel/mac80211/patches/subsys/999-wireless-nlevent-flush-net.patch
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,11 @@
 +--- a/net/wireless/core.c
 ++++ b/net/wireless/core.c
-+@@ -1757,10 +1757,10 @@
-+ 		if (rfkill_blocked(rdev->wiphy.rfkill))
-+ 			return notifier_from_errno(-ERFKILL);
-+ 		break;
-+ 	default:
++@@ -1761,7 +1761,7 @@
 + 		return NOTIFY_DONE;
 + 	}
 + 
