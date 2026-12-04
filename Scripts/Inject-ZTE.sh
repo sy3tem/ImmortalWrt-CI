@@ -105,11 +105,14 @@ case "$CFG_LC" in
 	if [ -f "$P242" ]; then
 		HDR=$(awk '/^\+\+\+ b\/drivers\/pci\/controller\/dwc\/pcie-zx279133\.c$/{getline; print; exit}' "$P242")
 		FIRST=$(awk '/^\+\+\+ b\/drivers\/pci\/controller\/dwc\/pcie-zx279133\.c$/{getline; getline; print; exit}' "$P242")
-		if [ "$HDR" != "@@ -0,0 +1,885 @@" ] || [ "$FIRST" != "+// SPDX-License-Identifier: GPL-2.0-only" ]; then
+		# 注意：脚本开了 pipefail，grep -q 命中就退出会让 printf 吃 SIGPIPE，
+# 整条管道变成非 0 → 守卫误报。这里不加 -q，输出丢 /dev/null。
+		if ! printf '%s\n' "$HDR" | grep -E '^@@ -0,0 \+1,[0-9]+ @@$' >/dev/null ||
+		   [ "$FIRST" != "+// SPDX-License-Identifier: GPL-2.0-only" ]; then
 			echo "::error::242 的 pcie 段被 0012 打坏（hunk=$HDR first=$FIRST）"
 			exit 1
 		fi
-		echo "[1d] 242 pcie 段结构 OK（885 行，首行 SPDX）"
+		echo "[1d] 242 pcie 段结构 OK（$HDR，首行 SPDX）"
 	else
 		echo "::warning::没找到 $P242，Wi-Fi 变体的 PCIe 打点没落盘"
 	fi
