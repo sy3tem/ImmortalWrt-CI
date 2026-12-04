@@ -84,17 +84,3 @@ diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2
  				read-only;
  			};
  		};
-@@ -258,3 +275,13 @@
- 	status = "okay";
- };
- 
-+/* CI: keep the OEM system bootable, ZWRT lives in the standby window and
-+ * PCIe stays off for the no-WiFi image. */
-+&pcie0 {
-+	status = "disabled";
-+};
-+
-+&pcie1 {
-+	status = "disabled";
-+};
-+
