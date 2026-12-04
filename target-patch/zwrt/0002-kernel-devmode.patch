@@ -1,0 +1,21 @@
+diff --git a/target/linux/generic/config-7.3 b/target/linux/generic/config-7.3
+--- a/target/linux/generic/config-7.3
++++ b/target/linux/generic/config-7.3
+@@ -1401,7 +1401,7 @@
+ # CONFIG_DELL_SMO8800 is not set
+ # CONFIG_DEPRECATED_PARAM_STRUCT is not set
+ # CONFIG_DETECT_HUNG_TASK is not set
+-# CONFIG_DEVMEM is not set
++CONFIG_DEVMEM=y
+ CONFIG_DEVPORT=y
+ # CONFIG_DEVTMPFS is not set
+ # CONFIG_DEVTMPFS_MOUNT is not set
+@@ -2848,7 +2848,7 @@
+ # CONFIG_IONIC is not set
+ # CONFIG_IOSCHED_BFQ is not set
+ # CONFIG_IOSM is not set
+-CONFIG_IO_STRICT_DEVMEM=y
++# CONFIG_IO_STRICT_DEVMEM is not set
+ # CONFIG_IO_URING is not set
+ CONFIG_IO_WQ=y
+ # CONFIG_IP17XX_PHY is not set
