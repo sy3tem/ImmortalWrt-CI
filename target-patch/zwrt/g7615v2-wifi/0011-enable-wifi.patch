@@ -1,33 +1,16 @@
 diff --git a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
 --- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
 +++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
-@@ -149,5 +149,5 @@
- 	 * old hand-rolled driver; the unified RC is unproven here. The stable image
- 	 * keeps both root complexes disabled - enable them only in *-WIFI. */
--	status = "disabled";
-+	status = "okay";
+@@ -285,3 +285,12 @@
+ 	status = "disabled";
  };
  
-@@ -155,5 +155,5 @@
- 	/* MT7916 main function (14c3:7906) is on this root complex.
- 	 * Kept disabled in the stable image for the same reason as pcie0. */
--	status = "disabled";
++/* CI: Wi-Fi debug variant, enable both root complexes. */
++&pcie0 {
 +	status = "okay";
- };
- 
-
-diff --git a/target/linux/zte/image/pon-onus.mk b/target/linux/zte/image/pon-onus.mk
---- a/target/linux/zte/image/pon-onus.mk
-+++ b/target/linux/zte/image/pon-onus.mk
-@@ -158,9 +158,8 @@
-   DEVICE_MODEL := ZXHN G7615V2
-   DEVICE_DTS := zx279133-zte-g7615v2
-   KERNEL_SIZE := 16384k
--  # Wi-Fi 包由 g7615v2-wifi 叠加补丁加（0011-enable-wifi.patch），
--  # 稳定版只带启动链工具。
--  DEVICE_PACKAGES += uboot-envtools
-+  # vendor MT7916 driver (mutually exclusive with kmod-mt7915e).
-+  DEVICE_PACKAGES += uboot-envtools zte-mtwifi-support kmod-zte-mt7916-mtwifi
-   SUPPORTED_DEVICES += zte,g7615v2
- endef
- TARGET_DEVICES += zte_g7615v2
++};
++
++&pcie1 {
++	status = "okay";
++};
++
