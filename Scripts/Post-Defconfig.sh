@@ -50,6 +50,8 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		echo "---- .config 里的 CONFIG_TARGET_zte* ----"
 		grep -E 'CONFIG_TARGET_zte' .config | head -40 || true
 		echo "---- 生成的设备元数据 ----"
+		grep -n 'cmdc_hx5\|zte_g7615v2' tmp/.config-target.in 2>/dev/null | head -8 || true
+		grep -n 'cmdc_hx5\|zte_g7615v2' .config 2>/dev/null | head -8 || true
 		for f in tmp/.targetinfo tmp/.config-target.in; do
 			if [ -f "$f" ]; then
 				echo "$f: $(grep -c 'zte_g7615v2' "$f" || true) hits"
