@@ -128,6 +128,14 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 		sed -i 's/^CONFIG_PACKAGE_luci-proto-wireguard=y/# CONFIG_PACKAGE_luci-proto-wireguard is not set/' .config
 		echo "post-defconfig: 关掉 luci-proto-wireguard（上游 DEFAULT_PACKAGES 强带）"
 	fi
+
+	# ---- 只保留 luci-theme-vantage，去掉其它主题省空间 -------------------
+	# 上游 zte target.mk / pon-onus.mk 的 DEVICE_PACKAGES 里带着
+	# luci-theme-bootstrap + luci-theme-design；现在默认主题是 vantage，
+	# 这两个纯占空间。_trim_themes.py 会同时清 .config 的 PACKAGE 行和
+	# CONFIG_TARGET_DEVICE_PACKAGES_* 列表（后者是 force-install 的来源）。
+	# 脚本自带保护：没有选中 luci-theme-vantage 就什么都不删。
+	python3 "$GITHUB_WORKSPACE/Scripts/_trim_themes.py" || true
 fi
 
 if [[ "${WRT_CONFIG^^}" != *NOWIFI* ]]; then
