@@ -99,7 +99,7 @@ if [[ "${WRT_CONFIG^^}" == ZWRT-* ]]; then
 	# 一加载就会去碰 PCIe 根复合体，在没 Wi-Fi 的板子上探测就是挂死。
 	# 配置名里带 wifi / g7615v2 的才算「有 Wi-Fi 的机型」。
 	case "${WRT_CONFIG^^}" in
-	*WIFI*)
+	*WIFI*|*MT76*)
 		echo "post-defconfig: ${WRT_CONFIG} 是 Wi-Fi 机型，跳过无线隔离检查"
 		;;
 	*)
