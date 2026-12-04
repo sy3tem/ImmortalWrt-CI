@@ -53,3 +53,7 @@ CONFIG_PACKAGE_runc=n
 CONFIG_PACKAGE_tini=n
 CONFIG_PACKAGE_libnetwork=n
 CONFIG_PACKAGE_open-box=n
+
+#--- Vantage 仪表盘（登录首页）+ 每终端流量统计 ----------------------------
+CONFIG_PACKAGE_luci-app-vantage=y
+CONFIG_PACKAGE_luci-app-vantage-traffic=y

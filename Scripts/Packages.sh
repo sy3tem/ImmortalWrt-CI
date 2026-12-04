@@ -189,22 +189,29 @@ fi
 cd "$PKG_PATH"
 echo "===== Custom Packages done ====="
 
-# ---- luci-theme-vantage (ZTE builds) ---------------------------------------
-# 不是官方 feed 里的包，按需克隆后只取 luci-theme-vantage 子目录。
+# ---- luci-theme-vantage + luci-app-vantage (ZTE builds) -------------------
+# 主题和仪表盘是两个包：
+#   luci-theme-vantage      外观
+#   luci-app-vantage        /admin/dashboard 仪表盘（登录后的首页）
+#   luci-app-vantage-traffic  每终端吞吐统计（仪表盘的可选插件）
+# 都不是官方 feed 里的包，按需克隆后只取需要的子目录。
 case "${WRT_CONFIG,,}" in
 zwrt-*)
-	echo "== luci-theme-vantage =="
-	rm -rf "$TREE_ROOT/.vantage-src" "$TREE_ROOT/package/luci-theme-vantage"
+	echo "== luci-theme/app-vantage =="
+	rm -rf "$TREE_ROOT/.vantage-src" "$TREE_ROOT/package/luci-theme-vantage" \
+		"$TREE_ROOT/package/luci-app-vantage" "$TREE_ROOT/package/luci-app-vantage-traffic"
 	if git clone -q --depth=1 --single-branch \
 		https://github.com/anothaDev/luci-theme-vantage.git "$TREE_ROOT/.vantage-src"; then
-		if [ -d "$TREE_ROOT/.vantage-src/luci-theme-vantage" ]; then
-			cp -r "$TREE_ROOT/.vantage-src/luci-theme-vantage" "$TREE_ROOT/package/"
-			echo "  luci-theme-vantage -> package/luci-theme-vantage"
-		else
-			echo "::warning::vantage repo 里没有 luci-theme-vantage 目录"
-		fi
+		for d in luci-theme-vantage luci-app-vantage luci-app-vantage-traffic; do
+			if [ -d "$TREE_ROOT/.vantage-src/$d" ]; then
+				cp -r "$TREE_ROOT/.vantage-src/$d" "$TREE_ROOT/package/"
+				echo "  $d -> package/$d"
+			else
+				echo "::warning::vantage 仓库里没有 $d"
+			fi
+		done
 	else
-		echo "::warning::luci-theme-vantage 克隆失败（离线/网络限制），本次不带该主题"
+		echo "::warning::vantage 克隆失败（离线/网络限制），本次不带主题与仪表盘"
 	fi
 	rm -rf "$TREE_ROOT/.vantage-src"
 	;;
