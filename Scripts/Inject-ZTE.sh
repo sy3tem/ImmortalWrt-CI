@@ -131,14 +131,14 @@ fi
 
 # ---- 2) 兜底 + 校验：首启默认主题 = argon ----
 mkdir -p "$ZTE_UD"
-if [ ! -f "$THEME_UD" ] || ! grep -q 'luci-static/argon' "$THEME_UD"; then
+if [ ! -f "$THEME_UD" ] || ! grep -q 'luci-static/vantage' "$THEME_UD"; then
 	install -D -m 755 "$TPL/99-zx279133-theme-ci" "$THEME_UD"
 	echo "[2] 99-zx279133-theme-ci 已铺入（文件级兜底）"
 fi
-if grep -q 'luci-static/argon' "$THEME_UD"; then
-	echo "[2] 默认主题 = argon（首启覆盖上游的 Design）"
+if grep -q 'luci-static/vantage' "$THEME_UD"; then
+	echo "[2] 默认主题 = vantage（首启覆盖上游的 Design）"
 else
-	echo "::error::默认主题没改成 argon"
+	echo "::error::默认主题没改成 vantage"
 	exit 1
 fi
 
@@ -216,6 +216,59 @@ exit 0
 EOF
 		chmod +x "$UDIR/97-zte-mtwifi-ssid"
 		echo "[2c] 97-zte-mtwifi-ssid installed (vendor mtwifi only)"
+		;;
+	esac
+	;;
+esac
+
+# ---- 2d) 闭源 mtwifi：生成真实的 /etc/config/wireless ----------------------
+# 之前镜像里根本没有 /etc/config/wireless，LuCI 无线页是空的。这里首启生成
+# radio0=ra0(2.4G) / radio1=rax0(5G) 两个 ap、桥进 lan。
+# 注：真正建 VAP 仍需要 vendor 用户态（/lib/wifi/mtwifi.lua + /lib/netifd/
+# wireless/mtwifi.* + iwpriv），这些上游 package/zte 与 MTK 驱动源码包里都没有。
+case "$CFG_LC" in
+*wifi*)
+	case "$CFG_LC" in
+	*mt76*) : ;;
+	*)
+		cat > "$UDIR/96-zte-mtwifi-wireless" <<'EOF'
+#!/bin/sh
+[ -f /etc/config/wireless ] && exit 0
+cat > /etc/config/wireless <<'WEOF'
+config wifi-device 'radio0'
+	option type 'mac80211'
+	option path 'platform/zte-wifi0'
+	option band '2g'
+	option channel 'auto'
+	option htmode 'HE40'
+	option disabled '0'
+
+config wifi-device 'radio1'
+	option type 'mac80211'
+	option path 'platform/zte-wifi1'
+	option band '5g'
+	option channel 'auto'
+	option htmode 'HE160'
+	option disabled '0'
+
+config wifi-iface 'default_radio0'
+	option device 'radio0'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'ImmortalWrt-2.4G'
+	option encryption 'none'
+
+config wifi-iface 'default_radio1'
+	option device 'radio1'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'ImmortalWrt-5G'
+	option encryption 'none'
+WEOF
+exit 0
+EOF
+		chmod +x "$UDIR/96-zte-mtwifi-wireless"
+		echo "[2d] 96-zte-mtwifi-wireless installed (radio0=ra0/radio1=rax0)"
 		;;
 	esac
 	;;

@@ -15,7 +15,7 @@
 #--- target ---
 CONFIG_TARGET_zte=y
 CONFIG_TARGET_zte_zx279133=y
-CONFIG_TARGET_zte_zx279133_DEVICE_cmdc_hx5-9salite-nondestructive=y
+CONFIG_TARGET_zte_zx279133_DEVICE_cmdc_hx5-9salite=y
 
 #--- target 模式：必须单 profile ---------------------------------------------
 # ZWRT 的 target/linux/zte/image/Config.in 里，只有 !TARGET_MULTI_PROFILE 时
