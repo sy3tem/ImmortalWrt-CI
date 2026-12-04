@@ -39,16 +39,20 @@ shopt -s nullglob
 CFG_LC="${WRT_CONFIG,,}"
 
 apply_patch() {
-	local p="$1" name
+	local p="$1" name err
 	name="$(basename "$p")"
-	if git apply --whitespace=nowarn "$p" 2>/dev/null; then
+	err="$(mktemp)"
+	if git apply --whitespace=nowarn "$p" 2>"$err"; then
 		echo "[1] applied $name"
-	elif git apply --3way --whitespace=nowarn "$p" 2>/dev/null; then
+	elif git apply --3way --whitespace=nowarn "$p" 2>>"$err"; then
 		echo "[1] applied $name (3-way)"
 	else
 		echo "::warning::补丁 $name 打不上（上游文件可能已改）：$p"
+		echo "[1] git: $(head -3 "$err" | tr '\n' ' ')"
+		rm -f "$err"
 		return 1
 	fi
+	rm -f "$err"
 	return 0
 }
 
