@@ -1,0 +1,22 @@
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
+@@ -123,12 +123,17 @@
+ };
+ 
+ &mdio1 {
+-	status = "disabled";
++	status = "okay";
++
++	eth_2p5g: ethernet-phy@1 {
++		compatible = "ethernet-phy-ieee802.3-c45";
++		reg = <0x1>;
++	};
+ };
+ 
+ &nppt {
+ 	label = "lan1";
+-	phy-handle = <&rtl8221b>;
++	phy-handle = <&eth_2p5g>;
+ };
+ 
+ &direct_ge_ports {
