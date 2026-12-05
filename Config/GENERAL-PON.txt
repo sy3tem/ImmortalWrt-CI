@@ -27,10 +27,10 @@ CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=256
 CONFIG_TARGET_UBIFS_FREE_SPACE_FIXUP=y
 
 #--- kernel / netfilter ---
-# PPE 硬件加速表：驱动侧由 target-patch/pon/931-*.patch 把 DRAM 表从 16K 扩到
-# 64K 条（对齐原厂 hw_nat），表本体约 5.8MB 从 CMA 出，这里把 CMA 固定成
-# 16MB，避免被其它驱动按需抢占后 dmam_alloc_coherent 失败。
+# CMA 固定 16MB：PPE 表 / QDMA 描述符都从这里出，别让别的驱动按需抢。
 CONFIG_CMA_SIZE_MBYTES=16
+# 注：64K PPE 表补丁（931）默认不打 —— 12-05 实机刷完网口全灭，先用上游
+# 16K+8K 默认表把链路验通。要重开见 Scripts/Inject-PON.sh 第 8 步。
 CONFIG_PACKAGE_kmod-fuse=y
 CONFIG_PACKAGE_kmod-inet-diag=y
 CONFIG_PACKAGE_kmod-mtd-rw=y
@@ -65,6 +65,12 @@ CONFIG_PACKAGE_luci-i18n-upnp-zh-cn=y
 CONFIG_PACKAGE_miniupnpd-nftables=y
 CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
 CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
+
+#--- Vantage 仪表盘（登录首页）+ 每终端流量统计（与 ZWRT 一致）-------------
+# 主题本体 luci-theme-vantage 由 WRT_THEME=vantage 在 Scripts/Settings.sh 追加；
+# 这两个包由 Scripts/Packages.sh 现场 clone（PON 与 ZWRT 共用同一段）。
+CONFIG_PACKAGE_luci-app-vantage=y
+CONFIG_PACKAGE_luci-app-vantage-traffic=y
 
 #--- DNS ---
 # dnsmasq-full 提供 DoT / nftset，缺了 DNS 能力会静默退化；kconfig 自动处理
@@ -103,5 +109,8 @@ CONFIG_PACKAGE_luci-proto-ipv6=y
 CONFIG_PACKAGE_frpc=y
 CONFIG_PACKAGE_luci-app-frpc=y
 CONFIG_PACKAGE_luci-i18n-frpc-zh-cn=y
-CONFIG_PACKAGE_luci-app-zte-iptv=y
-CONFIG_PACKAGE_luci-app-prism=y
+# 12-05 的 a740b641 把 rtp2httpd 从本文件一并删了（那是给 ZWRT 换 zte-iptv 的
+# 改动），但 PON 的 IPTV（br-iptv + 组播转单播）就是靠它，这里恢复。
+CONFIG_PACKAGE_rtp2httpd=y
+CONFIG_PACKAGE_luci-app-rtp2httpd=y
+CONFIG_PACKAGE_luci-i18n-rtp2httpd-zh-cn=y

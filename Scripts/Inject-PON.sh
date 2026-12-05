@@ -125,17 +125,36 @@ install -D -m 755 "$GITHUB_WORKSPACE/target-patch/pon/files/etc/uci-defaults/98-
 	./package/base-files/files/etc/uci-defaults/98-pon-perf
 echo "[7] pon-perf installed (bind_rate=2, conntrack 65536, backlog 8192)"
 
-# ---- 8) PPE DRAM 表扩到 64K 条（对齐原厂 hw_nat）----
-# 上游默认 8K SRAM + 16K DRAM；连接数过 24K 后新流插不进硬件表，全退回软转发。
-# 补丁只改 airoha_eth.h 的一个宏（64K 对应寄存器值 6，3 bit 字段放得下）。
-# 表本体 5.8MB 走 CMA，见 Config/GENERAL-PON.txt 里的 CONFIG_CMA_SIZE_MBYTES。
+# ---- 8) PPE DRAM 表 64K（默认不打，2026-12-05 起暂停）----
+# 原意：上游默认 8K SRAM + 16K DRAM，连接数过 24K 后新流插不进硬件表。
+# 但 12-05 实机（MF，sysupgrade 后）网口灯全灭、拿不到 IP，时间点和这个补丁
+# 吻合。先回到上游默认表把链路验通，扩容另开一轮验证。
+# 重开方式：构建时给 PON_PPE_64K=1（本地 env 或 workflow_dispatch 传参）。
 PPE_PATCH="$GITHUB_WORKSPACE/target-patch/pon/931-net-airoha-ppe-64k-dram-table.patch"
 PPE_DIR=./target/linux/airoha/patches-6.18
-if [ -f "$PPE_PATCH" ] && [ -d "$PPE_DIR" ]; then
+if [ "${PON_PPE_64K:-0}" = "1" ] && [ -f "$PPE_PATCH" ] && [ -d "$PPE_DIR" ]; then
 	install -m 644 "$PPE_PATCH" "$PPE_DIR/"
 	echo "[8] PPE 64K DRAM table patch installed -> $PPE_DIR"
 else
-	echo "::warning::PPE 补丁或 patches-6.18 目录不存在，保持 24K 默认表"
+	echo "[8] PPE 64K DRAM table patch skipped (upstream 默认表) — PON_PPE_64K=1 可打开"
 fi
+
+# ---- 9) 首启兜底：显式关掉 fw4 flow offload ----
+# 跟 Inject-ZTE.sh 的 99-zte-flow-offload-off 同一个坑：airoha 上开 flow offload
+# 会让 nft 报 `flow offload @fb: Protocol error`，整份 ruleset 事务回滚，input
+# 链里没有 zone 分发 —— LAN 侧 DHCP/SSH/LuCI 全不通。
+# WRT-CORE 的 99-fullcone-defaults 对 airoha 只是「不开启」，升级保留配置时旧的
+# =1 会活下来；这里排在它后面（'f' < 'p'）显式置 0，两条路径都覆盖。
+cat > ./package/base-files/files/etc/uci-defaults/99-pon-flow-offload-off <<'EOS'
+#!/bin/sh
+[ -f /etc/config/firewall ] || exit 0
+uci -q get firewall.@defaults[0] >/dev/null 2>&1 || exit 0
+uci -q set firewall.@defaults[0].flow_offloading='0'
+uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+uci -q commit firewall
+exit 0
+EOS
+chmod 755 ./package/base-files/files/etc/uci-defaults/99-pon-flow-offload-off
+echo "[9] 99-pon-flow-offload-off installed (fw4 flow offload 显式关闭)"
 
 echo "===== Inject PON extras done ====="

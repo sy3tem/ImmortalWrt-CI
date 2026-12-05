@@ -7,7 +7,7 @@
 #           ImmortalWrt 派生树，带 openwrt-pon-drivers / openwrt-pon-userspace 两个 feed
 #           （PON 驱动 + airoha-ponctl/pond + luci-app-pon 只在这棵树里有）
 # Config  : Config/GENERAL-PON.txt + Config/PON-<SoC>.txt
-#           （无 eMMC → 不做 /opt 数据分区挂载；不带 open-box；不开 flow offload）
+#           （无 eMMC → 不做 /opt 数据分区挂载；不带 open-box；flow offload 首启显式关闭）
 #
 # 内存容量：ponwrt 自带的 U-Boot 的 dram_init() 只读 DTS 里的 512M 保底值再 fixup
 # 给内核，1G 颗粒会被摁回 512M。设备上的 FIP 已经换成 Loong1996/ImmortalWrt-Airoha
@@ -60,7 +60,7 @@ jobs:
     uses: ./.github/workflows/WRT-CORE.yml
     with:
       WRT_CONFIG: ${{matrix.CONFIG}}
-      WRT_THEME: argon
+      WRT_THEME: vantage
       WRT_NAME: ImmortalWrt
       WRT_SSID: DWRT
       WRT_WORD: 12345678

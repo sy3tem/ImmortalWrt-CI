@@ -67,7 +67,7 @@ zte-26.11.22    ZTE 光猫（ZX279133 / ZX279132）
 
 **亚瑟 / 雅典娜**：除了 `/opt`，还有 LED 点阵屏（athena-led）。`factory.bin` 的写法参考了 VIKINGYFY 那套。
 
-**主题**：默认 argon（官方 feeds 自带）。想要第三方的 [7Dollar](https://github.com/itsmaiGe/luci-theme-7dollar) 就把对应 workflow 的 `WRT_THEME` 改成 `7dollar`，编译时现场 clone 进 `package/`（配色默认 `mist` 雾蓝）。7Dollar 要关掉 ucode 模板预编译，脚本里已经处理。
+**主题**：PON / ZWRT 用 [Vantage](https://github.com/anothaDev/luci-theme-vantage)（workflow 里 `WRT_THEME: vantage`，外加 `luci-app-vantage` 仪表盘和每终端流量统计），编译时现场 clone 进 `package/`，`Scripts/Packages.sh` 按配置名前缀命中。其它平台默认 argon（官方 feeds 自带）；想换第三方的 [7Dollar](https://github.com/itsmaiGe/luci-theme-7dollar) 就把 workflow 的 `WRT_THEME` 改成 `7dollar`（配色默认 `mist` 雾蓝，要关 ucode 模板预编译，脚本里已经处理）。
 
 ## 光猫
 
@@ -78,7 +78,8 @@ zte-26.11.22    ZTE 光猫（ZX279133 / ZX279132）
 - **1G 内存**：ponwrt 自带的 U-Boot 只会把 DTS 里的 512M 报给内核，1G 的机器也只认一半。设备上的 FIP 换成了 [Loong1996](https://github.com/Loong1996/ImmortalWrt-Airoha) 发的 `an7583-nokia-xg-040g-mf-bl31-uboot.fip`（带 DRAM 地址回绕探测），串口能看到 `dram: 1024 MiB probed`，内核 `Memory: 948640K/1048576K`。固件本身不用按容量分档。
 - **不挂载**：光猫没有 eMMC，也没有独立数据分区，所以不装 block-mount / automount / mmc-utils / f2fs-tools 那一串，也没有 `/opt` 脚本。
 - **不带 open-box**：那个面板要解到 `/opt`，光猫上没意义。
-- **flow offload 会让防火墙挂掉**：airoha 上开 `flow_offloading` 时，`nft` 会报 `flow offload @fb: Protocol error`，整份规则事务回滚，fw4 只剩半套 —— input 链里没有 zone 分发，LAN 侧的 DHCP、SSH、LuCI 全不通。PON 配置里已经关掉，其它平台不受影响。
+- **flow offload 会让防火墙挂掉**：airoha 上开 `flow_offloading` 时，`nft` 会报 `flow offload @fb: Protocol error`，整份规则事务回滚，fw4 只剩半套 —— input 链里没有 zone 分发，LAN 侧的 DHCP、SSH、LuCI 全不通。WRT-CORE 的 `99-fullcone-defaults` 对 airoha 只是「不开启」，所以 Inject-PON 再补一个 `99-pon-flow-offload-off` 首启显式置 0（升级保留配置也覆盖），其它平台照旧。
+- **PPE 64K 表补丁默认不打**：`target-patch/pon/931-*.patch` 把 DRAM 表从 16K 扩到 64K，12-05 实机刷完出现「网口灯全灭、拿不到 IP」，已改成 opt-in —— 构建时设 `PON_PPE_64K=1` 才装，默认用上游表。
 - **温度**：镜像里补了 `/sbin/tempinfo`，概览会显示 CPU 和光模块温度。
 - **ri / bosa**：这两个 UBI 卷存 MAC、SN 和光模块校准，重建 UBI 会清空。清空之后 `ponctl status` 显示 `serial_configured: 0`、`calibration: missing`，PON 注册不上，得从整片备份写回去。
 

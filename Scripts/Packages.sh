@@ -189,14 +189,14 @@ fi
 cd "$PKG_PATH"
 echo "===== Custom Packages done ====="
 
-# ---- luci-theme-vantage + luci-app-vantage (ZTE builds) -------------------
+# ---- luci-theme-vantage + luci-app-vantage (ZTE / PON builds) ------------
 # 主题和仪表盘是两个包：
 #   luci-theme-vantage      外观
 #   luci-app-vantage        /admin/dashboard 仪表盘（登录后的首页）
 #   luci-app-vantage-traffic  每终端吞吐统计（仪表盘的可选插件）
 # 都不是官方 feed 里的包，按需克隆后只取需要的子目录。
 case "${WRT_CONFIG,,}" in
-zwrt-*)
+zwrt-*|pon-*)
 	echo "== luci-theme/app-vantage =="
 	rm -rf "$TREE_ROOT/.vantage-src" "$TREE_ROOT/package/luci-theme-vantage" \
 		"$TREE_ROOT/package/luci-app-vantage" "$TREE_ROOT/package/luci-app-vantage-traffic"
