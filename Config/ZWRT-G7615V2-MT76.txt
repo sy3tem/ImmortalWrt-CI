@@ -57,3 +57,6 @@ CONFIG_PACKAGE_open-box=n
 #--- Vantage 仪表盘（登录首页）+ 每终端流量统计 ----------------------------
 CONFIG_PACKAGE_luci-app-vantage=y
 CONFIG_PACKAGE_luci-app-vantage-traffic=y
+
+#--- 诊断用：MDIO 读写（扫 2.5G PHY 地址）---
+CONFIG_PACKAGE_mdio-tools=y
