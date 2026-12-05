@@ -171,13 +171,12 @@ CONFIG_PACKAGE_coreutils-stat=y
 CONFIG_PACKAGE_jq=y
 CONFIG_PACKAGE_wget-ssl=y
 
-#--- IPTV: rtp2httpd (multicast -> unicast) ---
-# Provided by the OFFICIAL immortalwrt/packages feed (net/rtp2httpd),
-# and the LuCI app by the OFFICIAL immortalwrt/luci feed.
-# The `itv` firewall zone / multicast route / IGMPv2 are firmware-fixed by
-# Scripts/Inject-ITV.sh (see target-patch/itv/).
-CONFIG_PACKAGE_rtp2httpd=y
-CONFIG_PACKAGE_luci-app-rtp2httpd=y
+#--- IPTV: ZTE 自家套件（二层桥 / fw4 组播代理 / MSD Hub）---
+# 依赖 zte-iptv-msd / zte-iptv-omcproxy（自动带入）。
+CONFIG_PACKAGE_luci-app-zte-iptv=y
+
+#--- 安全网关 / ACL 控制面板（package/fxfall/luci-app-prism）---
+CONFIG_PACKAGE_luci-app-prism=y
 
 #--- tcpdump (full) for IPTV / IGMP troubleshooting ---
 # Must be built in-tree: a later apk install mismatches the shipped libpcap ABI.

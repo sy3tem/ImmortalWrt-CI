@@ -109,7 +109,15 @@ chmod +x "$UDIR/98-ipv6-relay"
 #   zone lives in the shipped /etc/config/firewall (see target-patch/itv/),
 #   uci-defaults + hotplug guarantee route + IGMPv2 at runtime.
 # ==============================================================================
-bash "$GITHUB_WORKSPACE/Scripts/Inject-ITV.sh"
+case "${WRT_CONFIG,,}" in
+zwrt-*)
+	# ZTE 变体改用 luci-app-zte-iptv 自带方案，不再叠加 Inject-ITV 的 itv zone
+	echo "ITV: zwrt variant -> luci-app-zte-iptv (Inject-ITV skipped)"
+	;;
+*)
+	bash "$GITHUB_WORKSPACE/Scripts/Inject-ITV.sh"
+	;;
+esac
 
 # ==============================================================================
 # Platform specific injection
