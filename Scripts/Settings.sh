@@ -144,6 +144,18 @@ zwrt-*)
 		echo "::error::Inject-ZTE.sh 失败，中止（避免编出缺补丁的半成品）"
 		exit 1
 	}
+	# ---- 只保留 MTK 无线菜单（vendor mtwifi 变体）-------------------------
+	# vendor 驱动不走 nl80211，LuCI 自带「无线」页只会显示 Generic unknown；
+	# 上游另做了 MTK 页面（admin/network/mtwifi）。这里把标准无线菜单摘掉，
+	# 只留 MTK 无线菜单。开源 mt76 变体保留标准无线页，不执行本段。
+	case "${WRT_CONFIG,,}" in
+	*wifi*)
+		case "${WRT_CONFIG,,}" in
+		*mt76*) : ;;
+		*) python3 "$GITHUB_WORKSPACE/Scripts/_hide_wireless_menu.py" ;;
+		esac
+		;;
+	esac
 	;;
 *)
 	# 本仓库只维护 ARM 实机（rockchip / qualcommax）；ARMSR / x86 已整体移除。
