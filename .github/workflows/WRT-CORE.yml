@@ -348,7 +348,18 @@ jobs:
         timeout-minutes: 45
         run: |
           cd ./wrt/
-          make download -j$(nproc)
+          # 2026-12-05：三个 matrix job 同时从 github.com/jow-/lucihttp.git 拉包，
+          # 有时两个 job 撞限流直接 404，第三个却成功。串行重试 3 次即可绕过。
+          for attempt in 1 2 3; do
+            echo "===== make download (attempt $attempt) ====="
+            if make download -j$(nproc); then
+              exit 0
+            fi
+            echo "::warning::make download attempt $attempt failed; retrying after 30s"
+            sleep 30
+          done
+          echo "::error::make download failed after 3 attempts"
+          exit 1
 
       - name: Verify open-box payload
         if: env.WRT_TEST != 'true'
