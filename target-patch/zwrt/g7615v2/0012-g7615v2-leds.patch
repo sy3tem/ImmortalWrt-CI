@@ -1,0 +1,104 @@
+--- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
++++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
+@@ -56,6 +56,8 @@
+ /dts-v1/;
+ 
+ #include "zx279133-xgpon-onu.dtsi"
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/leds/common.h>
+ 
+ / {
+ 	model = "ZTE ZXHN G7615V2";
+@@ -257,3 +259,92 @@
+ 	memory-region = <&woe_ddr_reserved>;
+ 	status = "okay";
+ };
++
++/ {
++	/*
++	 * Front panel lamps, per fxfall/ZWRT#86 (measured pin by pin).
++	 * led-pon / led-los are claimed by zte-pond via their of_node name;
++	 * power/wps/usb/phone/wlan/lan1..4 are plain gpio-leds, with the
++	 * LAN lamps picked up by 01_leds for netdev triggers.
++	 */
++	leds {
++		compatible = "gpio-leds";
++
++		led_power: led-power {
++			gpios = <&gpio1 13 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "power";
++			default-state = "on";
++		};
++
++		led-wps {
++			gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "wps";
++			default-state = "off";
++		};
++
++		led-usb {
++			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "usb";
++			default-state = "off";
++		};
++
++		led-wlan {
++			gpios = <&gpio1 6 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "wlan";
++			linux,default-trigger = "phy0tpt";
++		};
++
++		led-phone {
++			gpios = <&gpio1 10 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "phone";
++			default-state = "off";
++		};
++
++		led-los {
++			gpios = <&gpio1 11 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_RED>;
++			function = "los";
++			default-state = "off";
++		};
++
++		led-pon {
++			gpios = <&gpio1 12 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "pon";
++			default-state = "off";
++		};
++
++		led-lan1 {
++			gpios = <&gpio4 2 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "lan1";
++			default-state = "off";
++		};
++
++		led-lan2 {
++			gpios = <&gpio4 3 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "lan2";
++			default-state = "off";
++		};
++
++		led-lan3 {
++			gpios = <&gpio4 4 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "lan3";
++			default-state = "off";
++		};
++
++		led-lan4 {
++			gpios = <&gpio4 5 GPIO_ACTIVE_LOW>;
++			color = <LED_COLOR_ID_GREEN>;
++			function = "lan4";
++			default-state = "off";
++		};
++	};
++};
