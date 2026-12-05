@@ -1,0 +1,11 @@
+--- a/package/zte/zte-mtwifi-support/Makefile
++++ b/package/zte/zte-mtwifi-support/Makefile
+@@ -53,8 +53,6 @@
+ 	$(INSTALL_BIN) ./files/zte-mtwifi-dat $(1)/usr/sbin/zte-mtwifi-dat
+ 	$(INSTALL_DIR) $(1)/lib/preinit
+ 	$(INSTALL_DATA) ./files/81_zte_mtwifi_caldata $(1)/lib/preinit/81_zte_mtwifi_caldata
+-	$(INSTALL_DIR) $(1)/lib/netifd/wireless
+-	$(INSTALL_BIN) ./files/mtwifi.netifd $(1)/lib/netifd/wireless/mtwifi.sh
+ 	$(INSTALL_DIR) $(1)/lib/wifi
+ 	$(INSTALL_DATA) ./files/mtwifi.wifi $(1)/lib/wifi/mtwifi.sh
+ 	$(INSTALL_DIR) $(1)/etc/hotplug.d/firmware
