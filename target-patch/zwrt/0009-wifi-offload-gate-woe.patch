@@ -1,0 +1,14 @@
+--- a/target/linux/zte/patches-7.3/428-net-zx279133-wifi-woe-offload.patch
++++ b/target/linux/zte/patches-7.3/428-net-zx279133-wifi-woe-offload.patch
+@@ -2493,8 +2493,9 @@
+ +	case NETDEV_CHANGEADDR:
+ +	case NETDEV_CHANGEUPPER:
+ +	case NETDEV_CHANGENAME:
+-+		if (zx279133_wifi_classify_netdev(dev, &band, &bss) ||
+-+		    zx279133_wifi_dev_owned(eth, dev))
+++		if (READ_ONCE(eth->wifi_woe_hw_active) &&
+++		    (zx279133_wifi_classify_netdev(dev, &band, &bss) ||
+++		     zx279133_wifi_dev_owned(eth, dev)))
+ +			(void)zx279133_wifi_bind_dev(eth, dev, bss, band, false);
+ +		break;
+ +	case NETDEV_DOWN:
