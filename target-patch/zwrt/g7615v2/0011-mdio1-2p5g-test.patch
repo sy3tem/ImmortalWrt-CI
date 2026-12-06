@@ -1,9 +1,13 @@
 --- a/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
 +++ b/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts
-@@ -223,13 +223,27 @@
+@@ -223,13 +223,31 @@
   * (front-panel power LED). Enabling mdio1 without pinmux leaves its internal
   * MDI tied low and reads 0x0000, while muxing p2-0 to mdio1 breaks power LED.
   */
++&led_power {
++	status = "disabled";
++};
++
 +&pinctrl {
 +	mdio1_pins: mdio1-pins {
 +		function = "mdio1";
