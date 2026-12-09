@@ -23,6 +23,21 @@ BOARD_D="$RK_DIR/armv8/base-files/etc/board.d"
 
 echo "===== Inject NanoPi R28S support ====="
 
+# ---- 0) 移除上游新增的 R28S DTS 补丁（与我们的 files/ DTS 冲突）----
+# 上游 rockchip patches 新增 Add-devicetree-for-the-FriendlyElec-Na.patch,
+# 它会 "create" rk3528-nanopi-r28s.dts。本脚本第 1 步已把同名 DTS 放进
+# target/linux/rockchip/files/, 内核 prepare 时 files/ 先覆盖、补丁后应用,
+# 触发 "which already exists! ... Hunk #1 FAILED" -> target/linux 编译失败。
+# 我们的 DTS 由 DEVICE_DTS 声明、files/ 就位即可编译, 故删除这份重复补丁。
+removed=0
+for p in "$RK_DIR"/patches-*/[0-9][0-9][0-9]-*-arm64-dts-rockchip-Add-devicetree-for-the-FriendlyElec-Na*.patch; do
+	[ -f "$p" ] || continue
+	rm -f "$p"
+	echo "[0] removed conflicting upstream R28S DTS patch: $(basename "$p")"
+	removed=$((removed + 1))
+done
+[ "$removed" -eq 0 ] && echo "[0] no conflicting upstream R28S DTS patch found, skip"
+
 # ---- 1) kernel device tree ----
 mkdir -p "$DTS_DIR"
 cp -f "$PATCH_DIR/rk3528-nanopi-r28s.dts" "$DTS_DIR/rk3528-nanopi-r28s.dts"
