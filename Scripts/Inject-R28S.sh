@@ -23,20 +23,38 @@ BOARD_D="$RK_DIR/armv8/base-files/etc/board.d"
 
 echo "===== Inject NanoPi R28S support ====="
 
-# ---- 0) 移除上游新增的 R28S DTS 补丁（与我们的 files/ DTS 冲突）----
-# 上游 rockchip patches 新增 Add-devicetree-for-the-FriendlyElec-Na.patch,
-# 它会 "create" rk3528-nanopi-r28s.dts。本脚本第 1 步已把同名 DTS 放进
-# target/linux/rockchip/files/, 内核 prepare 时 files/ 先覆盖、补丁后应用,
-# 触发 "which already exists! ... Hunk #1 FAILED" -> target/linux 编译失败。
-# 我们的 DTS 由 DEVICE_DTS 声明、files/ 就位即可编译, 故删除这份重复补丁。
+# ---- 0) 上游 patches 里两处针对 R28S 的新改动 ----
+# a) 2026-12-08 上游合并后新增两份 Add-devicetree-for-the-FriendlyElec-Na 补丁：
+#    052 建 R76S 的 rk3576-nanopi-r76s.dts（053 要改它，不能删），
+#    016-02 建 R28S 的 rk3528-nanopi-r28s.dts。第 1 步已把同名 DTS 放进
+#    target/linux/rockchip/files/，prepare 时 files/ 先覆盖、补丁后应用，
+#    016-02 会撞 "which already exists! ... Hunk #1 FAILED"。只删建我们这份
+#    DTS 的补丁（按内容认，不按编号/名字认，免得再误删 052）。
+#    files/ 里的 DTS 由 DEVICE_DTS 声明，image 阶段直接调 dtc 编译，
+#    不依赖内核 Makefile 的 dtb 列表，所以 016-02 的 Makefile 行删了也不要紧。
 removed=0
 for p in "$RK_DIR"/patches-*/[0-9][0-9][0-9]-*-arm64-dts-rockchip-Add-devicetree-for-the-FriendlyElec-Na*.patch; do
 	[ -f "$p" ] || continue
+	grep -q 'rk3528-nanopi-r28s\.dts' "$p" || continue
 	rm -f "$p"
 	echo "[0] removed conflicting upstream R28S DTS patch: $(basename "$p")"
 	removed=$((removed + 1))
 done
 [ "$removed" -eq 0 ] && echo "[0] no conflicting upstream R28S DTS patch found, skip"
+
+# b) 同一批合并里，100-...-use-system-LED-for-OpenWrt.patch 多了一个改
+#    rk3528-nanopi-r28s.dts 的 hunk，按上游版 DTS 的字段顺序写的（还会把 USER
+#    键改成 reset）。我们的 DTS 字段顺序不同、这个键就是 user，hunk 必失败。
+#    只摘掉这一节，其余板子的 sys_led 改动照旧应用。
+for p in "$RK_DIR"/patches-*/[0-9][0-9][0-9]-*-use-system-LED-for-OpenWrt.patch; do
+	[ -f "$p" ] || continue
+	grep -q 'rk3528-nanopi-r28s\.dts' "$p" || continue
+	awk '
+		/^--- / { skip = ($0 ~ /\/rk3528-nanopi-r28s\.dts$/) }
+		!skip
+	' "$p" > "$p.tmp" && mv "$p.tmp" "$p"
+	echo "[0] dropped upstream r28s hunk from $(basename "$p")"
+done
 
 # ---- 1) kernel device tree ----
 mkdir -p "$DTS_DIR"
