@@ -56,7 +56,7 @@ define Device/hugsun_rt28
   # RT28 factory boot flow (0513 stock): bare kernel Image + separate rockchip.dtb,
   # booted via 'booti' by the stock 2017.09 U-Boot (its bootm cannot read a FIT fdt).
   KERNEL = kernel-bin
-  IMAGE/sysupgrade.img.gz = boot-common | rockchip-dtb | boot-script $$(BOOT_SCRIPT) | $$(BOOT_FLOW) | gzip | append-metadata
+  IMAGE/sysupgrade.img.gz = boot-common | rockchip-dtb | boot-script $$(BOOT_SCRIPT) | $$(BOOT_FLOW) | libdeflate-gzip | append-metadata
 endef
 TARGET_DEVICES += hugsun_rt28
 EOF
