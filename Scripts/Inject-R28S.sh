@@ -72,11 +72,19 @@ if [[ "${WRT_CONFIG^^}" == *NOWIFI* ]]; then
 fi
 
 # ---- 2) device definition ----
-if ! grep -q "friendlyarm_nanopi-r28s" "$IMG_MK"; then
+# 上游 2026-12-08 合并后 armv8.mk 自带 Device/friendlyarm_nanopi-r28s（2 分区、
+# 没有 SUPPORTED_DEVICES，recipe 用默认的 libdeflate-gzip）。旧逻辑 grep 到同名就
+# 整段跳过，我们的 r28s-opt-img / SUPPORTED_DEVICES 全部失效——12-10 出的 R28S
+# 镜像退回 2 分区，/opt 没了。make 里同名 Device 后定义覆盖先定义，所以照旧把
+# 我们的版本追加到末尾；上游已有 TARGET_DEVICES 条目时把那行去掉，免得列两次。
+if grep -q "define Build/r28s-opt-img" "$IMG_MK"; then
+	echo "[2] R28S device overrides already installed, skip"
+elif grep -q "define Device/friendlyarm_nanopi-r28s" "$IMG_MK"; then
+	grep -v '^TARGET_DEVICES += friendlyarm_nanopi-r28s$' "$PATCH_DIR/armv8-device-r28s.mk" >> "$IMG_MK"
+	echo "[2] upstream device found -> overrode it (TARGET_DEVICES kept as is)"
+else
 	cat "$PATCH_DIR/armv8-device-r28s.mk" >> "$IMG_MK"
 	echo "[2] device def appended -> $IMG_MK"
-else
-	echo "[2] device def already present, skip"
 fi
 
 # ---- 3) let r28s trigger the Zero2 U-Boot build ----

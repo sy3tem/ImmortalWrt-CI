@@ -23,7 +23,7 @@ define Device/friendlyarm_nanopi-r28s
   DEVICE_MODEL := NanoPi R28S
   DEVICE_DTS := rk3528-nanopi-r28s
   UBOOT_DEVICE_NAME := nanopi-zero2-rk3528
-  DEVICE_PACKAGES := kmod-r8169 kmod-aic8800-sdio aic8800-sdio-firmware kmod-bluetooth wpad-openssl
+  DEVICE_PACKAGES := kmod-button-hotplug kmod-input-adc-keys kmod-r8169 kmod-aic8800-sdio aic8800-sdio-firmware kmod-bluetooth wpad-openssl
   # sysupgrade 平台校验: 运行时 board_name 来自 dts compatible(friendlyelec,...),
   # 而镜像元数据默认用 DEVICE_NAME(friendlyarm,...), 两套命名独立. 不加这行 sysupgrade -T 会报
   # "Device friendlyelec,nanopi-r28s not supported by this image". 加上后正常刷写.
@@ -31,6 +31,8 @@ define Device/friendlyarm_nanopi-r28s
   # 在 pine64-img 之后追加 p3(/opt)。必须整盘 dd 刷写才会带上这张新表;
   # sysupgrade 只写 rootfs 分区、不重写 MBR, 所以从旧固件 sysupgrade 上来时
   # 分区表还是旧的(没有 p3), 首启脚本会打日志并跳过(不会重启/死循环)。
-  IMAGE/sysupgrade.img.gz = boot-common | boot-script $$(BOOT_SCRIPT) | $$(BOOT_FLOW) | r28s-opt-img | gzip | append-metadata
+  # 上游已删掉 Build/gzip（只剩 libdeflate-gzip），继续写 gzip 会报
+  # "Missing Build/gzip" —— 2026-12-10 RK-ALL 的 RT28 就是这么挂的。
+  IMAGE/sysupgrade.img.gz = boot-common | boot-script $$(BOOT_SCRIPT) | $$(BOOT_FLOW) | r28s-opt-img | libdeflate-gzip | append-metadata
 endef
 TARGET_DEVICES += friendlyarm_nanopi-r28s
