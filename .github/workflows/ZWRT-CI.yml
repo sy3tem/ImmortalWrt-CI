@@ -44,7 +44,7 @@ jobs:
       matrix:
         CONFIG: ${{ fromJSON(inputs.CONFIGS || '["ZWRT-HX5"]') }}
         SOURCE: [fxfall/ZWRT]
-        BRANCH: [master]
+        BRANCH: [next]
 
     uses: ./.github/workflows/WRT-CORE.yml
     with:
