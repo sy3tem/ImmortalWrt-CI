@@ -211,31 +211,32 @@ fi
 cd "$PKG_PATH"
 echo "===== Custom Packages done ====="
 
-# ---- luci-theme-vantage + luci-app-vantage (PON builds) ------------------
-# 主题和仪表盘是两个包：
-#   luci-theme-vantage      外观
-#   luci-app-vantage        /admin/dashboard 仪表盘（登录后的首页）
-#   luci-app-vantage-traffic  每终端吞吐统计（仪表盘的可选插件）
-# 都不是官方 feed 里的包，按需克隆后只取需要的子目录。
+# ---- MaoFan 主题 + 仪表盘（PON builds）------------------------------------
+# 上游仓库的 packages/ 里有 4 个包：
+#   luci-theme-maofan   外观
+#   luci-app-maofan     仪表盘（登录后的首页）
+#   maofan-data         采集器 + rpcd 后端
+#   maofan-stun         轻量 C 的 NAT 探测
+# 都不是官方 feed 里的包，按 tag v1.3.2 克隆后整组放进 package/maofan/。
 case "${WRT_CONFIG,,}" in
 pon-*)
-	echo "== luci-theme/app-vantage =="
-	rm -rf "$TREE_ROOT/.vantage-src" "$TREE_ROOT/package/luci-theme-vantage" \
-		"$TREE_ROOT/package/luci-app-vantage" "$TREE_ROOT/package/luci-app-vantage-traffic"
-	# 按上一个 PON 版本（pon-26.12.12）的 manifest 固定到 v1.3.7，不能跟 main 漂。
-	if git clone -q --depth=1 --single-branch --branch v1.3.7 \
-		https://github.com/anothaDev/luci-theme-vantage.git "$TREE_ROOT/.vantage-src"; then
-		for d in luci-theme-vantage luci-app-vantage luci-app-vantage-traffic; do
-			if [ -d "$TREE_ROOT/.vantage-src/$d" ]; then
-				cp -r "$TREE_ROOT/.vantage-src/$d" "$TREE_ROOT/package/"
-				echo "  $d -> package/$d"
+	echo "== MaoFan theme/app/data/stun =="
+	rm -rf "$TREE_ROOT/.maofan-src" "$TREE_ROOT/package/maofan"
+	mkdir -p "$TREE_ROOT/package/maofan"
+	if git clone -q --depth=1 --single-branch --branch v1.3.2 \
+		https://github.com/huladabang/luci-theme-maofan.git "$TREE_ROOT/.maofan-src"; then
+		for d in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
+			if [ -d "$TREE_ROOT/.maofan-src/packages/$d" ]; then
+				cp -r "$TREE_ROOT/.maofan-src/packages/$d" "$TREE_ROOT/package/maofan/$d"
+				echo "  $d -> package/maofan/$d"
 			else
-				echo "::warning::vantage 仓库里没有 $d"
+				echo "::warning::maofan 仓库里没有 packages/$d"
 			fi
 		done
 	else
-		echo "::warning::vantage 克隆失败（离线/网络限制），本次不带主题与仪表盘"
+		echo "::warning::maofan 克隆失败（离线/网络限制），本次不带主题与仪表盘"
+		rmdir "$TREE_ROOT/package/maofan" 2>/dev/null || true
 	fi
-	rm -rf "$TREE_ROOT/.vantage-src"
+	rm -rf "$TREE_ROOT/.maofan-src"
 	;;
 esac

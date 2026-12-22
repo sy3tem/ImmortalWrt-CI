@@ -11,7 +11,7 @@
 # Config  : 以上游 configs/ 为准（WRT-CORE 自动拼 configs/common.config +
 #           configs/kernel-7.4.config + configs/xg040gm*.config）；本仓库
 #           Config/PON-*.txt 只留 target 段与「全量设备列表」。
-# 定制    : 只有三项 —— IP、主题（Vantage 1.3.7，含仪表盘）、自定义包。
+# 定制    : 只有三项 —— IP、主题（MaoFan v1.3.2，含仪表盘）、自定义包。
 # Build   : 原生 runner（apt 装依赖），不走 docker / 容器。
 #           上游自带 scripts/patch-feeds.py（luci fullcone / upnp / ttyd / rust 裁剪），
 #           WRT-CORE 在 feeds 装好后自动执行；编译时 unset CI（Rust host bootstrap）。
@@ -60,7 +60,7 @@ jobs:
     uses: ./.github/workflows/WRT-CORE.yml
     with:
       WRT_CONFIG: ${{matrix.CONFIG}}
-      WRT_THEME: vantage
+      WRT_THEME: maofan
       WRT_NAME: ImmortalWrt
       WRT_SSID: DWRT
       WRT_WORD: 12345678

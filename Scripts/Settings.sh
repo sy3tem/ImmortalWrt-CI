@@ -49,9 +49,10 @@ echo "default root password set to 'password'!"
 echo "CONFIG_PACKAGE_luci=y" >> ./.config
 echo "CONFIG_LUCI_LANG_zh_Hans=y" >> ./.config
 echo "CONFIG_PACKAGE_luci-theme-$WRT_THEME=y" >> ./.config
-if [ "$WRT_THEME" = "vantage" ]; then
-	echo "CONFIG_PACKAGE_luci-app-vantage=y" >> ./.config
-	echo "CONFIG_PACKAGE_luci-app-vantage-traffic=y" >> ./.config
+if [ "$WRT_THEME" = "maofan" ]; then
+	echo "CONFIG_PACKAGE_luci-app-maofan=y" >> ./.config
+	echo "CONFIG_PACKAGE_maofan-data=y" >> ./.config
+	echo "CONFIG_PACKAGE_maofan-stun=y" >> ./.config
 fi
 # 上游 common.config 会选 luci-theme-openonu；不用它时在 defconfig 前关掉，
 # 别让这个纯冗余主题继续编进镜像。

@@ -71,10 +71,10 @@ pon-26.11.22    Airoha 光猫
 构建方式（**配置以上游为准**）：
 
 - **配置**：WRT-CORE 在 `Custom Settings` 里把上游 `configs/common.config` + `configs/kernel-7.4.config` + `configs/xg040gmd.config`（AN7581）/ `configs/xg040gmf.config`（AN7583）依次拼进 `.config`；包清单、内核（Linux 7.4-rc6）、调优全部沿用上游。本仓库的 `Config/PON-AN7581.txt` / `PON-AN7583.txt` 只写 target 段和**全量设备列表**（对应上游 `build-firmware.yml` 的 14 + 2 台）。
-- **定制只有三项**：IP（`192.168.86.1`）、主题（Vantage v1.3.7，含 `luci-app-vantage` 仪表盘和 `luci-app-vantage-traffic` 流量统计）、自定义包（`WRT_PACKAGE` 输入 + `Packages.sh` 的 `luci-app-pon-status`）。
+- **定制只有三项**：IP（`192.168.86.1`）、主题（MaoFan v1.3.2，含 `luci-app-maofan` 仪表盘、`maofan-data` 采集器和 `maofan-stun`）、自定义包（`WRT_PACKAGE` 输入 + `Packages.sh` 的 `luci-app-pon-status`）。
 - **其他遵循上游**：feeds 装完自动跑 `scripts/patch-feeds.py --strict`；defconfig 前按上游做法去掉 `ARTIFACTS`，defconfig 后关闭 `uboot-airoha` / `arm-trusted-firmware` / `trusted-firmware-a` 再跑一次 defconfig；编译时 `env -u CI -u GITHUB_ACTIONS`（Rust host bootstrap 在 CI=true 下会 panic）；rust 用 `download-ci-llvm=if-unchanged`。旧 ponwrt 的 `GENERAL-PON.txt` / `Inject-PON.sh` / `patch-airoha-xpon.py` / `target-patch/pon/` 已随上游切换删除；DHCP 池 / IPv6 relay 的 uci-defaults、immortalwrt 的 apk 源对 AN758x **不套用**（`Inject-ITV.sh` 仍用于其它平台）。
-- **主题**：用上一版 PON（pon-26.12.12）的 Vantage v1.3.7（`luci-app-vantage` 仪表盘 + `luci-app-vantage-traffic`）；上游 common.config 带入的 `luci-theme-openonu` 在 AN758x 构建时从 `.config` 关掉，不再编进镜像；`Settings.sh` 的 `999-luci-theme` 把默认主题固定成 `WRT_THEME`。
-- **门禁**：`Post-Defconfig.sh` 查 `.config` 里 PON 栈（`kmod-airoha-xpon` / `kmod-airoha-pon-frontend` / `airoha-ponctl` / `airoha-pond` / `luci-app-pon`）和 Vantage 三包，并确认 `luci-theme-openonu` 未被选中；编完由 WRT-CORE 的 `Verify PON stack` 查最终 `.manifest`，缺包直接失败不发 Release。
+- **主题**：用 `huladabang/luci-theme-maofan` v1.3.2 的四个包（主题/仪表盘/采集器/STUN）；上游 common.config 带入的 `luci-theme-openonu` 在 AN758x 构建时从 `.config` 关掉，不再编进镜像；`Settings.sh` 的 `999-luci-theme` 把默认主题固定成 `WRT_THEME`。
+- **门禁**：`Post-Defconfig.sh` 查 `.config` 里 PON 栈（`kmod-airoha-xpon` / `kmod-airoha-pon-frontend` / `airoha-ponctl` / `airoha-pond` / `luci-app-pon`）和 MaoFan 四包，并确认 `luci-theme-openonu` 未被选中；编完由 WRT-CORE 的 `Verify PON stack` 查最终 `.manifest`，缺包直接失败不发 Release。
 
 几件跟硬件有关的账：
 

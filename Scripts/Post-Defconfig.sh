@@ -53,7 +53,7 @@ if [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f configs/common.config ]; then
 	fi
 	echo "post-defconfig: AN758x PON 栈齐全"
 
-	# 切回 Vantage 后上游 common.config 的 luci-theme-openonu 必须是关掉的。
+	# 换成 MaoFan 后上游 common.config 的 luci-theme-openonu 必须是关掉的。
 	if [ "${WRT_THEME:-}" != "openonu" ] && grep -q '^CONFIG_PACKAGE_luci-theme-openonu=y' .config; then
 		echo "::error::AN758x 仍有冗余主题 luci-theme-openonu 被选中（WRT_THEME=$WRT_THEME）"
 		exit 1
@@ -68,18 +68,18 @@ if [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f configs/common.config ]; then
 	echo "post-defconfig: AN758x kernel = $KVER (testing)"
 	[ "$KVER" = "7.4" ] || { echo "::error::AN758x KERNEL_TESTING_PATCHVER=$KVER，应为 7.4"; exit 1; }
 
-	# 上一个 PON 版本的主题是 Vantage 1.3.7（含仪表盘/流量统计）；缺包时直接失败，
+	# PON 的主题是 MaoFan v1.3.2（主题 + 仪表盘 + 采集器 + STUN）；缺包时直接失败，
 	# 别让 kconfig 静默丢掉包后还发一个没有主题的 Release。
-	if [ "${WRT_THEME:-}" = "vantage" ]; then
+	if [ "${WRT_THEME:-}" = "maofan" ]; then
 		missing=""
-		for sym in luci-theme-vantage luci-app-vantage luci-app-vantage-traffic; do
+		for sym in luci-theme-maofan luci-app-maofan maofan-data maofan-stun; do
 			grep -q "^CONFIG_PACKAGE_${sym}=y" .config || missing="$missing $sym"
 		done
 		if [ -n "$missing" ]; then
-			echo "::error::AN758x Vantage 主题缺包:$missing"
+			echo "::error::AN758x MaoFan 主题缺包:$missing"
 			exit 1
 		fi
-		echo "post-defconfig: AN758x Vantage 主题 + 仪表盘齐全"
+		echo "post-defconfig: AN758x MaoFan 主题 + 仪表盘齐全"
 	fi
 fi
 
