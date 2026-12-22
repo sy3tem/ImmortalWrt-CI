@@ -73,12 +73,18 @@ if [ -n "$AIC8800_DIR" ] && [ -f "$GITHUB_WORKSPACE/target-patch/aic8800/021-wir
 	echo "aic8800: 021-wireless-6.18-key-type.patch injected"
 fi
 
-# ---- rtp2httpd: make sure the versioned Makefile is the active one ----------
-for D in rtp2httpd luci-app-rtp2httpd; do
-	for BASE in "$PKG_PATH" "$TREE_ROOT/feeds/packages/net" "$TREE_ROOT/feeds/luci/applications"; do
-		[ -f "$BASE/$D/Makefile.versioned" ] && mv -f "$BASE/$D/Makefile.versioned" "$BASE/$D/Makefile" && echo "$D Makefile.versioned applied!"
-	done
-done
+# ---- rtp2httpd：OpenONU 用官方 OpenWrt feeds，没有 rtp2httpd -----------------
+# PON（MF）的 IPTV 走旧的 rtp2httpd 方案。两个包从 ImmortalWrt feeds 原样拷进
+# target-patch/rtp2httpd/（版本和来源见里面的 README.md），现场落到 package/。
+# luci-app 的 Makefile 按 feeds/luci/applications 的相对路径写的 include，
+# 挪到 package/ 后改成绝对路径，否则找不到 luci.mk。
+if [[ "${WRT_CONFIG^^}" == PON-* ]]; then
+	rm -rf "$PKG_PATH/rtp2httpd" "$PKG_PATH/luci-app-rtp2httpd"
+	cp -r "$GITHUB_WORKSPACE/target-patch/rtp2httpd/rtp2httpd" "$PKG_PATH/rtp2httpd"
+	cp -r "$GITHUB_WORKSPACE/target-patch/rtp2httpd/luci-app-rtp2httpd" "$PKG_PATH/luci-app-rtp2httpd"
+	sed -i 's|^include ../../luci.mk$|include $(TOPDIR)/feeds/luci/luci.mk|' "$PKG_PATH/luci-app-rtp2httpd/Makefile"
+	echo "rtp2httpd + luci-app-rtp2httpd injected from target-patch/rtp2httpd"
+fi
 
 # ---- open-box：闭源预编译包，固件里带 tar、首启解到 /opt --------------------
 # 上游只发 aarch64 发布包；本仓库现在只剩 ARM 实机，架构正好对上。

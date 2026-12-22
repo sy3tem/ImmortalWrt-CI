@@ -81,6 +81,24 @@ if [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f configs/common.config ]; then
 		fi
 		echo "post-defconfig: AN758x MaoFan 主题 + 仪表盘齐全"
 	fi
+
+	# PON 已把上游 luci-app-iptv/omcproxy 换成 rtp2httpd 那套；三者缺一不可，
+	# 同时确认 luci-app-iptv 和 omcproxy 确实没被 defconfig 重新拉回来。
+	missing=""
+	for sym in rtp2httpd luci-app-rtp2httpd luci-i18n-rtp2httpd-zh-cn; do
+		grep -q "^CONFIG_PACKAGE_${sym}=y" .config || missing="$missing $sym"
+	done
+	if [ -n "$missing" ]; then
+		echo "::error::AN758x rtp2httpd 方案缺包:$missing"
+		exit 1
+	fi
+	for sym in luci-app-iptv luci-i18n-iptv-zh-cn omcproxy; do
+		if grep -q "^CONFIG_PACKAGE_${sym}=y" .config; then
+			echo "::error::AN758x 仍选中应移除的 $sym"
+			exit 1
+		fi
+	done
+	echo "post-defconfig: AN758x rtp2httpd 方案齐全（无 luci-app-iptv/omcproxy）"
 fi
 
 # R28S 镜像配方（pine64-img）会 dd nanopi-zero2-rk3528-u-boot-rockchip.bin，

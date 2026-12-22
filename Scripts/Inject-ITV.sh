@@ -18,15 +18,22 @@ FW_CONF="./package/network/config/firewall/files/firewall.config"
 echo "===== Inject ITV (IPTV) support ====="
 
 # ---- 1) firewall zone baked into the shipped config ----
-# PON 由上游 luci-app-iptv 自带，不走这个脚本（Settings.sh 已跳过）。
-if [ -f "$FW_CONF" ] && ! grep -q "^	option name		itv$" "$FW_CONF"; then
-	cat "$PATCH_DIR/firewall.append" >> "$FW_CONF"
-	echo "[1] itv zone appended -> $FW_CONF"
-elif [ ! -f "$FW_CONF" ]; then
-	echo "[1] WARNING: firewall.config not found ($FW_CONF) — zone only via uci-defaults"
-else
-	echo "[1] itv zone already present, skip"
-fi
+# PON 系列跳过静态 itv zone：那边接口叫 iptv（br-iptv），zone 由 97-pon-net 建。
+case "${WRT_CONFIG,,}" in
+pon-*)
+	echo "[1] PON: skip static itv zone (iptv zone comes from 97-pon-net)"
+	;;
+*)
+	if [ -f "$FW_CONF" ] && ! grep -q "^	option name		itv$" "$FW_CONF"; then
+		cat "$PATCH_DIR/firewall.append" >> "$FW_CONF"
+		echo "[1] itv zone appended -> $FW_CONF"
+	elif [ ! -f "$FW_CONF" ]; then
+		echo "[1] WARNING: firewall.config not found ($FW_CONF) — zone only via uci-defaults"
+	else
+		echo "[1] itv zone already present, skip"
+	fi
+	;;
+esac
 
 # ---- 2) uci-defaults (first boot, idempotent) ----
 UDIR="./package/base-files/files/etc/uci-defaults"
@@ -59,5 +66,13 @@ exit 0
 EOS
 chmod +x "$UDIR/98-rtp2httpd-enable"
 echo "[4] uci-defaults 98-rtp2httpd-enable installed"
+
+# ---- 5) PON: 首启 IPTV 二层桥（pon0.30 -> br-iptv，旧 97-pon-net）----
+case "${WRT_CONFIG,,}" in
+pon-*)
+	install -D -m 755 "$PATCH_DIR/97-pon-net" "$UDIR/97-pon-net"
+	echo "[5] uci-defaults 97-pon-net installed (pon0.30 -> br-iptv)"
+	;;
+esac
 
 echo "===== Inject ITV done ====="

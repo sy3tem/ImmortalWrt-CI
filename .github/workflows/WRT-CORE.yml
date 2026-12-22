@@ -561,7 +561,7 @@ jobs:
           rc=0
           for MAN in "${MANS[@]}"; do
             echo "checking $MAN"
-            for PKG in kmod-airoha-xpon airoha-ponctl airoha-pond luci-app-pon; do
+            for PKG in kmod-airoha-xpon airoha-ponctl airoha-pond luci-app-pon rtp2httpd luci-app-rtp2httpd; do
               if grep -qE "^$PKG " "$MAN"; then
                 echo "  ok    $PKG"
               else
@@ -569,6 +569,10 @@ jobs:
                 rc=1
               fi
             done
+            if grep -qE '^luci-app-iptv ' "$MAN"; then
+              echo "::error file=$MAN::luci-app-iptv should be removed (using rtp2httpd)"
+              rc=1
+            fi
           done
           [ "$rc" -eq 0 ] && echo "OK: PON stack present in every image"
 

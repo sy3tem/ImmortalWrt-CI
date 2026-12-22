@@ -6,10 +6,10 @@
 # Receives WRT_CONFIG / WRT_TARGET via env.
 
 # OpenONU/AN758x（PON 光猫）：上游 configs/ 存在即视为该树。只保留 IP / 主题 /
-# 自定义包三类定制，其余配置与注入一律遵循上游（不再跑旧 ponwrt 注入 / Inject-ITV）。
+# 自定义包和 rtp2httpd IPTV 定制，其余配置与注入一律遵循上游。
 AN758X=0
 [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f ./configs/common.config ] && AN758X=1
-if [ "$AN758X" = 1 ]; then echo "OpenONU/AN758x 树：只做 IP / 主题 / 自定义包定制"; fi
+if [ "$AN758X" = 1 ]; then echo "OpenONU/AN758x 树：做 IP / 主题 / rtp2httpd IPTV 定制"; fi
 
 # ---- default theme + IP + hostname + timezone ----
 sed -i "/attendedsysupgrade/d" $(find ./feeds/luci/collections/ -type f -name "Makefile" 2>/dev/null) 2>/dev/null
@@ -58,6 +58,17 @@ fi
 # 别让这个纯冗余主题继续编进镜像。
 if [ "$AN758X" = 1 ] && [ "$WRT_THEME" != "openonu" ]; then
 	sed -i 's/^CONFIG_PACKAGE_luci-theme-openonu=y$/# CONFIG_PACKAGE_luci-theme-openonu is not set/' ./.config
+fi
+# 上游 common.config 默认选 luci-app-iptv + omcproxy；PON 不用它，换成 rtp2httpd。
+if [ "$AN758X" = 1 ]; then
+	for sym in luci-app-iptv luci-i18n-iptv-zh-cn omcproxy; do
+		sed -i "s/^CONFIG_PACKAGE_${sym}=y$/# CONFIG_PACKAGE_${sym} is not set/" ./.config
+	done
+	cat >> ./.config <<'EOF'
+CONFIG_PACKAGE_rtp2httpd=y
+CONFIG_PACKAGE_luci-app-rtp2httpd=y
+CONFIG_PACKAGE_luci-i18n-rtp2httpd-zh-cn=y
+EOF
 fi
 
 # ---- apk feed = official (snapshots) ----
@@ -142,11 +153,7 @@ fi
 #   zone lives in the shipped /etc/config/firewall (see target-patch/itv/),
 #   uci-defaults + hotplug guarantee route + IGMPv2 at runtime.
 # ==============================================================================
-if [ "$AN758X" != 1 ]; then
-	bash "$GITHUB_WORKSPACE/Scripts/Inject-ITV.sh"
-else
-	echo "AN758x: 跳过 Inject-ITV（遵循上游，luci-app-iptv 已在上游 common.config）"
-fi
+bash "$GITHUB_WORKSPACE/Scripts/Inject-ITV.sh"
 
 # ==============================================================================
 # rockchip U-Boot 兜底：上游 2026-12-15 合并后 package/boot/uboot-rockchip/Makefile
