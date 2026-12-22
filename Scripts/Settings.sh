@@ -204,30 +204,6 @@ pon-*)
 	;;
 esac
 
-# ---- no-WiFi variant: strip all wireless packages (works for every platform) ----
-if [[ "$CFG_LC" == *nowifi* ]]; then
-	cat >> ./.config <<'EOF'
-# --- no-WiFi variant: strip wireless stack ---
-CONFIG_PACKAGE_kmod-ath=n
-CONFIG_PACKAGE_kmod-ath11k=n
-CONFIG_PACKAGE_kmod-ath11k-ahb=n
-CONFIG_PACKAGE_kmod-ath11k-pci=n
-CONFIG_PACKAGE_ath11k-firmware-ipq6018=n
-CONFIG_PACKAGE_ath11k-firmware-ipq6018-ddwrt=n
-CONFIG_PACKAGE_ath11k-firmware-qcn9074=n
-CONFIG_PACKAGE_ath11k-firmware-qcn9074-ddwrt=n
-CONFIG_PACKAGE_kmod-mac80211=n
-CONFIG_PACKAGE_hostapd-common=n
-CONFIG_PACKAGE_wpad-openssl=n
-CONFIG_PACKAGE_wpad-basic-mbedtls=n
-CONFIG_PACKAGE_wifi-scripts=n
-CONFIG_PACKAGE_kmod-aic8800-sdio=n
-CONFIG_PACKAGE_aic8800-sdio-firmware=n
-CONFIG_PACKAGE_kmod-bluetooth=n
-EOF
-	echo "no-WiFi variant: wireless packages disabled"
-fi
-
 # ---- Qualcommax platform tweaks (NSS offload only exists on ipq807x) ----
 if [[ "${WRT_TARGET^^}" == *"QUALCOMMAX"* ]]; then
 	echo "CONFIG_FEED_nss_packages=n" >> ./.config

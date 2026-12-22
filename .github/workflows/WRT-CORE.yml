@@ -3,8 +3,6 @@
 #
 # Source of truth: the OFFICIAL immortalwrt/immortalwrt tree (no vendor fork).
 # Output naming  : kept 100% identical to the upstream release naming.
-#                 Wi-Fi / no-Wi-Fi (and -full) variants are distinguished by the
-#                 RELEASE TAG, never by renaming the image files.
 
 name: WRT-CORE
 
@@ -154,21 +152,6 @@ jobs:
           esac
           echo "WRT_KVER=none" >> $GITHUB_ENV
           echo "WRT_LIST=none" >> $GITHUB_ENV
-
-          # 文件名里的 wifi 段：默认（带 WiFi）不加标记，只有 *-NOWIFI* 变体带 wifi-no-
-          case "${WRT_CONFIG^^}" in
-            *NOWIFI*) echo "WRT_WIFI_MARK=wifi-no-" >> $GITHUB_ENV ;;
-            # （上游给两个变体的镜像名完全一样，只差时间戳，极易拿错）
-            # 开源 mt76 变体：wifi-mt76-，和 vendor mtwifi 的 wifi- 分开
-            *)        echo "WRT_WIFI_MARK="         >> $GITHUB_ENV ;;
-          esac
-
-          # variant marker used in the release tag only (files keep upstream names)
-          case "${WRT_CONFIG^^}" in
-            *NOWIFI*) echo "WRT_VARIANT=nowifi" >> $GITHUB_ENV ;;
-            *FULL*)   echo "WRT_VARIANT=full"   >> $GITHUB_ENV ;;
-            *)        echo "WRT_VARIANT=base"   >> $GITHUB_ENV ;;
-          esac
 
       - name: Clone Code
         run: |
@@ -355,9 +338,7 @@ jobs:
 
           make defconfig -j$(nproc)
 
-          # must run AFTER defconfig: DEVICE_PACKAGES are force-installed into
-          # the rootfs, so the NOWIFI variants need their per-device package
-          # lists trimmed here (setting CONFIG_PACKAGE_x=n is not enough).
+          # Post-defconfig fixups / assertions that need the final .config.
           WRT_CONFIG="$WRT_CONFIG" WRT_TARGET="$WRT_TARGET" bash $GITHUB_WORKSPACE/Scripts/Post-Defconfig.sh
 
           make clean -j$(nproc)
@@ -477,11 +458,9 @@ jobs:
             find ./bin/targets/ -type f -exec mv -f {} ./upload/ \;
 
             # ---- 统一文件名（与 ImmortalWrt-R28S 仓库完全一致）-----------------
-            #   <源码>-<分支>-[wifi-no-]<target>-<subtarget>[-<设备>]-<文件系统>[-full]-<发行者>-<日期>.<扩展名>
+            #   <源码>-<分支>-<target>-<subtarget>[-<设备>]-<文件系统>[-full]-<发行者>-<日期>.<扩展名>
             # 发行者段取仓库 owner（sy3tem），放在日期前面。
-            # 默认（带 WiFi）不带 wifi 段；无 WiFi 变体才插一个 wifi-no-。
             # 例：immortalwrt-master-rockchip-armv8-friendlyarm_nanopi-r28s-squashfs-sysupgrade-sy3tem-26.11.22-09.51.21.img.gz
-            #     immortalwrt-master-wifi-no-rockchip-armv8-...（无 WiFi 变体）
             # 好处：日期在末尾，同一设备不同批次一眼可分；不再有 vm_/wifi_ 这类前缀，
             # 也不必在配置名和上游名之间反复对照。
             # u-boot 一律不发布（刷机用出厂 bootloader 即可）。
@@ -515,7 +494,7 @@ jobs:
               # 兜底：若文件名里没有 target 关键字（多 profile 配置、或上游改名），
               # 退化为「去掉 immortalwrt-snapshot-r0-<hash>- 前缀」，避免二次拼接
               [ -n "$name" ] || name="$(printf '%s' "$base" | sed -E 's/^[^-]+-snapshot-r[0-9]+-[0-9a-f]+-//')"
-              mv -f "$f" "${WRT_INFO}-${WRT_BRANCH}-${WRT_WIFI_MARK}${name}${FULL_MARK}-${WRT_USER}-${WRT_DATE}.${ext}"
+              mv -f "$f" "${WRT_INFO}-${WRT_BRANCH}-${name}${FULL_MARK}-${WRT_USER}-${WRT_DATE}.${ext}"
             done
             rm -f ./*u-boot*
             cd ..
@@ -523,35 +502,10 @@ jobs:
             make clean -j$(nproc)
           fi
 
-      - name: Verify no-WiFi image
-        # 硬门禁：*-NOWIFI* 变体必须**真的**不含无线栈。
-        # 只看 .config 会误判——设备 mk 的 DEVICE_PACKAGES 被裁掉之后，
-        # .config 里仍留着 wpad-* / wifi-scripts / kmod-aic8800-* 这些 =m 行
-        # （R28S-NOWIFI 就是这种情况），但它们到底进没进镜像只有 .manifest 说了算。
-        # 所以这里直接查最终 rootfs 的装机包清单，命中任何无线包就失败、不发 Release。
-        if: env.WRT_TEST != 'true' && env.WRT_VARIANT == 'nowifi'
-        run: |
-          set -eu
-          shopt -s nullglob
-          MANS=(./wrt/upload/*.manifest)
-          [ "${#MANS[@]}" -gt 0 ] || { echo "::error::no .manifest produced"; exit 1; }
-          PAT='^(wpad|wpad-[^ ]*|kmod-mac80211[^ ]*|kmod-ath[^ ]*|ath[0-9]+k-firmware[^ ]*|wifi-scripts|kmod-aic8800[^ ]*|aic8800-[a-z]+-firmware|ipq-wifi-[^ ]*|hostapd[^ ]*|kmod-mt79[^ ]*|mt79[0-9]+-firmware) '
-          rc=0
-          for MAN in "${MANS[@]}"; do
-            echo "checking $MAN"
-            BAD=$(grep -Ei "$PAT" "$MAN" || true)
-            if [ -n "$BAD" ]; then
-              echo "$BAD"
-              echo "::error file=$MAN::no-WiFi image still ships the wireless stack"
-              rc=1
-            fi
-          done
-          [ "$rc" -eq 0 ] && echo "OK: no wireless packages in the image"
-
       - name: Verify PON stack
         # PON 栈门禁：固件少了 PON 驱动或用户态照样能开机、能进 LuCI，
         # 插上光纤才发现 PON 不亮 —— 这种问题不能靠人肉发现。
-        # 与 no-WiFi 门禁同套路：不看 .config，直接查最终镜像的装机清单。
+        # 不看 .config，直接查最终镜像的装机清单。
         if: env.WRT_TEST != 'true' && startsWith(env.WRT_CONFIG, 'PON-')
         run: |
           set -eu
@@ -634,7 +588,6 @@ jobs:
             插件列表：${{env.WRT_LIST}}
 
             文件命名：
-              <源码>-<分支>-[wifi-no-]<平台>-<子目标>[-<设备>]-<文件系统>-<发布者>-<时间>.<扩展名>
+              <源码>-<分支>-<平台>-<子目标>[-<设备>]-<文件系统>-<发布者>-<时间>.<扩展名>
               例：immortalwrt-master-rockchip-armv8-friendlyarm_nanopi-r28s-squashfs-sysupgrade-sy3tem-26.11.22-09.51.21.img.gz
-            默认（带 WiFi）文件名里没有 wifi 段；无 WiFi 变体多一段 wifi-no-，方便和默认版区分。
             对应的配置快照为 Config-<配置名>-<源码>-<分支>-<时间>.txt。

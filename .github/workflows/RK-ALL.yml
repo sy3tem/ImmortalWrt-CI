@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Rockchip (RK3528A) build matrix.
 #
-# Devices : NanoPi R28S  (nanopi-r28s)   — Wi-Fi / no-Wi-Fi variants
+# Devices : NanoPi R28S  (nanopi-r28s)   — Wi-Fi
 #           Hugsun RT28  (hugsun_rt28)   — 4-port + MT7916 Wi-Fi (single image)
 # Source  : immortalwrt/immortalwrt @ master
 
@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["R28S-WIFI", "R28S-NOWIFI", "RT28"]') }}
+        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["R28S-WIFI", "RT28"]') }}
         SOURCE: [immortalwrt/immortalwrt]
         BRANCH: [master]
 

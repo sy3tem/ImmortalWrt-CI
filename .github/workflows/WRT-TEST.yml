@@ -13,12 +13,9 @@ on:
         type: choice
         options:
           - R28S-WIFI
-          - R28S-NOWIFI
           - RT28
           - JDCLOUD-RE-SS-01-WIFI
-          - JDCLOUD-RE-SS-01-NOWIFI
           - JDCLOUD-RE-CS-02-WIFI
-          - JDCLOUD-RE-CS-02-NOWIFI
       SOURCE:
         default: 'immortalwrt/immortalwrt'
         required: true

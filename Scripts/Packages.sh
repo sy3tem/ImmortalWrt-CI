@@ -62,7 +62,7 @@ fi
 # ---- aic8800：适配 6.18 mac80211 的 CIP 新 key API -----------------------
 # immortalwrt 的 mac80211 subsys 补丁（606 CIP）把 cfg80211_ops 的
 # add_key/get_key/del_key 的 bool pairwise 换成了 enum nl80211_key_type；
-# 外部驱动 aic8800（Radxa 源）还没跟进，R28S-WIFI/NOWIFI 都会在
+# 外部驱动 aic8800（Radxa 源）还没跟进，R28S-WIFI 会在
 # rwnx_main.c 的 cfg80211_ops 初始化处因函数指针类型不兼容编译失败。
 # 这里给包补一个 patch：BUILD_OPENWRT 下换用 enum nl80211_key_type，
 # 函数体内再折算回 bool pairwise 传给 rwnx_send_key_add。

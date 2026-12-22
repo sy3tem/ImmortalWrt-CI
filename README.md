@@ -24,8 +24,8 @@ Actions → 选 workflow → Run workflow。
 
 | workflow | 干什么 |
 |---|---|
-| `RK-ALL` | R28S-WIFI、R28S-NOWIFI、RT28 |
-| `QCA-ALL` | 亚瑟、雅典娜各两个变体 |
+| `RK-ALL` | R28S-WIFI、RT28 |
+| `QCA-ALL` | 亚瑟、雅典娜（各一个带 WiFi 的配置） |
 | `PON-ALL` | 光猫，默认编 `PON-AN7581` + `PON-AN7583`（各编上游全量设备） |
 | `WRT-TEST` | 单个配置试跑 |
 | `Auto-Clean` | 每天清旧 Release，清完顺带重编一轮 |
@@ -34,7 +34,7 @@ Actions → 选 workflow → Run workflow。
 ## 文件名
 
 ```
-<源码>-<分支>-[wifi-no-]<平台>-<子目标>-<设备>-<文件系统>[-full]-sy3tem-<日期时间>.<扩展名>
+<源码>-<分支>-<平台>-<子目标>-<设备>-<文件系统>[-full]-sy3tem-<日期时间>.<扩展名>
 ```
 
 比如：
@@ -43,7 +43,7 @@ Actions → 选 workflow → Run workflow。
 immortalwrt-master-rockchip-armv8-friendlyarm_nanopi-r28s-squashfs-sysupgrade-sy3tem-26.11.22-09.51.21.img.gz
 ```
 
-带 WiFi 的版本文件名里没有 wifi 段，只有 `-NOWIFI` 变体会插一个 `wifi-no-`。每次还会附一份配置快照：`Config-<配置名>-<源码>-<分支>-<时间>.txt`。
+现在只维护带 WiFi 的版本。每次还会附一份配置快照：`Config-<配置名>-<源码>-<分支>-<时间>.txt`。
 
 Release 按平台分开，标签是 `<平台>-<日期>`：
 
@@ -56,8 +56,6 @@ pon-26.11.22    Airoha 光猫
 同平台同一天多次构建会合并进同一个 Release，不会混到别的平台里。Auto-Clean 每天清理时也是按平台各留最新一个。
 
 ## 各平台上踩过的坑
-
-**无 WiFi 变体**：光在 `.config` 里写 `=n` 不够。`kmod-ath`、`mac80211`、`wpad`、`wifi-scripts` 这些会被设备的 `DEVICE_PACKAGES` 强行装进 rootfs，所以 defconfig 之后还得裁一遍设备包（`Scripts/Post-Defconfig.sh`）。编完会去翻最终镜像的 `.manifest`，还剩无线包就直接失败、不发 Release。
 
 **R28S / RT28 的 /opt**：这两台 eMMC 上有大分区，首启脚本自己找分区、格式化、挂到 `/opt`。代码在 `target-patch/r28s/` 和 `target-patch/rt28/`。
 

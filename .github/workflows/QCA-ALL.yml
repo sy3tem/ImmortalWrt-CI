@@ -4,9 +4,6 @@
 # Devices : 亚瑟 JDCloud RE-SS-01 (ipq6000) / 雅典娜 JDCloud RE-CS-02 (ipq6010)
 #           (both are supported by the OFFICIAL immortalwrt tree already)
 # Source  : immortalwrt/immortalwrt @ master
-#
-# Wi-Fi / no-Wi-Fi variants are separate configs -> separate release tags,
-# so the produced image file names stay 100% upstream-identical.
 
 name: QCA-ALL
 
@@ -39,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["JDCLOUD-RE-SS-01-WIFI", "JDCLOUD-RE-SS-01-NOWIFI", "JDCLOUD-RE-CS-02-WIFI", "JDCLOUD-RE-CS-02-NOWIFI"]') }}
+        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["JDCLOUD-RE-SS-01-WIFI", "JDCLOUD-RE-CS-02-WIFI"]') }}
         SOURCE: [immortalwrt/immortalwrt]
         BRANCH: [master]
 
