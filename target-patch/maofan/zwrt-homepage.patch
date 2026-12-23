@@ -1,0 +1,251 @@
+--- a/maofan-data/root/usr/share/maofan/connections.uc
++++ b/maofan-data/root/usr/share/maofan/connections.uc
+@@ -549,7 +549,7 @@
+ 
+ 		let dev_ip = is_router ? (lan?.['ipv4-address']?.[0]?.address ?? fast_disp(owner_raw)) : (dev?.ip ?? fast_disp(owner_raw));
+ 		let dev_key = is_router ? '__router__' : (dev ? dev.mac : dev_ip);
+-		let dev_name = is_router ? '路由器自身' : (dev ? dev.name : dev_ip);
++		let dev_name = is_router ? '网关自身' : (dev ? dev.name : dev_ip);
+ 		let dev_icon = is_router ? 'router' : (dev ? dev.icon : null);
+ 		let dev_mac = dev ? dev.mac : null;
+ 		let is_client = !is_router && !!(dev && dev.is_client);
+--- a/maofan-data/root/usr/share/maofan/connections-graph.uc
++++ b/maofan-data/root/usr/share/maofan/connections-graph.uc
+@@ -200,7 +200,7 @@
+ 	let sublabel = scope == 'fakeip' ? 'Fake-IP' : (scope == 'lan' ? '内网主机' : '');
+ 
+ 	if (scope == 'router') {
+-		label = '路由器自身';
++		label = '网关自身';
+ 		sublabel = target_display;
+ 	} else if (ip_map && ip_map[remote_canon]?.name) {
+ 		label = ip_map[remote_canon].name;
+--- a/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.js
++++ b/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.js
+@@ -873,7 +873,7 @@
+ 
+ 	var css = document.createElement('link');
+ 	css.rel = 'stylesheet';
+-	css.href = (typeof L !== 'undefined' ? L.resource() : '/resources') + '/maofan/dashboard.css?v=' + VERSION + '-1';
++	css.href = (typeof L !== 'undefined' ? L.resource() : '/resources') + '/maofan/dashboard.css?v=' + VERSION + '-1-zwrt2';
+ 	document.head.appendChild(css);
+ 	root.classList.add('mf-dashboard');
+ 
+@@ -1413,7 +1413,7 @@
+ 		backupInfoBtn.title = '查看备份说明';
+ 		backupInfoBtn.appendChild(icon('exclaim', 'mf-set-help-ico'));
+ 
+-		var backupPop = el('div', 'mf-set-help-pop', '备份自定义设备名称、图标、接入方式，以及已保存的主题和仪表盘设置。重装或换路由器后，可用此 JSON 文件恢复。');
++		var backupPop = el('div', 'mf-set-help-pop', '备份自定义设备名称、图标、接入方式，以及已保存的主题和仪表盘设置。重装或换网关后，可用此 JSON 文件恢复。');
+ 		backupPop.id = 'mf-set-backup-pop';
+ 		backupPop.setAttribute('role', 'note');
+ 		backupPop.hidden = true;
+@@ -1926,7 +1926,7 @@
+ 				updateModal.open(latestUpdateInfo);
+ 		};
+ 		var topLeft = add(el('div', 'mf-top-left'), [modelEl, updatePill]);
+-		var rebootBtn = button('重启路由器', async function() {
++		var rebootBtn = button('重启网关', async function() {
+ 			try {
+ 				await api.reboot();
+ 			} catch (e) {
+@@ -1953,9 +1953,9 @@
+ 		var errorEl = el('div', 'mf-notice warn', '');
+ 		errorEl.style.display = 'none';
+ 
+-		// 4 KPI metric cards
++		// 4 KPI cards: download/upload share one card (merged below)
+ 		function makeRateCard(title, iconName, colorCls, noteText) {
+-			var c = el('section', 'mf-card mf-kpi');
++			var c = el('section', 'mf-rate-item');
+ 			var head = add(el('div', 'mf-kpi-head'), [
+ 				icon(iconName, 'mf-kpi-ico ' + colorCls),
+ 				el('span', 'mf-kpi-title', title)
+@@ -1963,13 +1963,22 @@
+ 			var numEl = el('span', 'mf-kpi-num ' + colorCls, '—');
+ 			var unitEl = el('span', 'mf-kpi-unit', '');
+ 			var valWrap = add(el('div', 'mf-kpi-val'), [numEl, unitEl]);
++			/* ZWRT-CI: WAN actual rx/tx note text is intentionally not shown. */
+ 			var noteEl = el('div', 'mf-note', noteText);
+-			add(c, [head, valWrap, noteEl]);
++			add(c, [head, valWrap]);
+ 			return { card: c, numEl: numEl, unitEl: unitEl, noteEl: noteEl };
+ 		}
+ 
+ 		var downCard = makeRateCard('下载速率', 'down', 'mf-down', 'WAN 实际接收速率');
+ 		var upCard = makeRateCard('上传速率', 'up', 'mf-up', 'WAN 实际发送速率');
++		var ratesCard = el('section', 'mf-card mf-kpi mf-kpi-rates');
++		add(ratesCard, [
++			add(el('div', 'mf-kpi-head'), [
++				icon('down', 'mf-kpi-ico mf-down'),
++				el('span', 'mf-kpi-title', '实时速率')
++			]),
++			add(el('div', 'mf-rate-pair'), [downCard.card, upCard.card])
++		]);
+ 
+ 		// Connections KPI card (clickable to open live connections monitor)
+ 		var connCard = el('section', 'mf-card mf-kpi mf-kpi-clickable');
+@@ -2024,9 +2033,20 @@
+ 		var natFoot = add(el('div', 'mf-nat-foot'), [natNote, natExtLink]);
+ 		add(natCard, [natHead, natValWrap, natFoot]);
+ 
++		// 光路状态: top KPI small card (first in the top row).
++		var ponValEl = el('div', 'mf-pon-val');
++		var ponCard = add(el('section', 'mf-card mf-kpi mf-kpi-pon'), [
++			add(el('div', 'mf-kpi-head'), [
++				icon('globe', 'mf-kpi-ico'),
++				el('span', 'mf-kpi-title', '光路状态')
++			]),
++			add(el('div', 'mf-kpi-val'), [ponValEl])
++		]);
++		ponCard.style.display = 'none';
++
+ 		var metrics = add(el('div', 'mf-metrics'), [
+-			downCard.card,
+-			upCard.card,
++			ponCard,
++			ratesCard,
+ 			connCard,
+ 			natCard
+ 		]);
+@@ -2118,17 +2138,13 @@
+ 			row: add(el('div', 'mf-row mf-row-ipv6'), [el('span', 'mf-row-label', 'IPv6'), ipv6ValEl]),
+ 			valEl: ipv6ValEl
+ 		};
+-		var ponValEl = el('div', 'mf-pon-val');
+-		var ponRowEl = add(el('div', 'mf-row mf-row-pon'), [el('span', 'mf-row-label', '光路状态'), ponValEl]);
+-		ponRowEl.style.display = 'none';
+ 		var internetRows = add(el('div', 'mf-internet-rows'), [
+ 			wanIpRow.row,
+ 			pubIpRow.row,
+ 			gwRow.row,
+ 			gwLatRow,
+ 			dnsRow.row,
+-			ipv6Row.row,
+-			ponRowEl
++			ipv6Row.row
+ 		]);
+ 
+ 		add(internetCard, [
+@@ -2331,7 +2347,7 @@
+ 		var featuresWrap = el('div', 'mf-features-row');
+ 
+ 		add(hwCard, [
+-			cardHeader('router', '路由器状态', ''),
++			cardHeader('router', '网关状态', ''),
+ 			hwCpuRow,
+ 			hwMemRow,
+ 			hwStorageRow,
+@@ -2446,7 +2462,7 @@
+ 			gwLatPill: gwLatPill,
+ 			dnsEl: dnsRow.valEl,
+ 			ipv6El: ipv6Row.valEl,
+-			ponRowEl: ponRowEl,
++			ponRowEl: ponCard,
+ 			ponValEl: ponValEl,
+ 			devicesCard: devicesCard,
+ 			tabOnlineBtn: tabOnlineBtn,
+@@ -3046,7 +3062,7 @@
+ 			var latCls = lat <= 15 ? 'ok' : (lat <= 50 ? 'warn' : 'danger');
+ 			ui.gwLatPill.className = 'mf-badge-sm mf-gw-lat-pill ' + latCls;
+ 			setText(ui.gwLatPill, latText);
+-			ui.gwLatPill.title = '路由器到默认网关 ' + activeWan.gateway + ' 的 ICMP 往返延迟';
++			ui.gwLatPill.title = '本网关到默认网关 ' + activeWan.gateway + ' 的 ICMP 往返延迟';
+ 		} else {
+ 			var gwMiss = activeWan && activeWan.gateway_latency_miss;
+ 			ui.gwLatPill.className = 'mf-badge-sm muted mf-gw-lat-pill';
+@@ -3463,7 +3479,7 @@
+ 		}
+ 	}
+ 
+-	root.appendChild(el('p', 'mf-note', '正在读取路由器数据…'));
++	root.appendChild(el('p', 'mf-note', '正在读取网关数据…'));
+ 	tick();
+ 	return cleanup;
+ }
+--- a/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.css
++++ b/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.css
+@@ -5014,3 +5014,61 @@
+ 		justify-content: flex-end;
+ 	}
+ }
++
++/* ZWRT-CI: 4 equal top KPI cards. 实时速率 shows both directions in one card. */
++.mf-kpi-rates {
++	padding: 16px 18px;
++}
++.mf-kpi-pon .mf-kpi-val {
++	align-items: center;
++	justify-content: flex-start;
++	min-height: 30px;
++	margin-bottom: 2px;
++}
++.mf-kpi-pon .mf-pon-val {
++	justify-content: flex-start;
++	width: 100%;
++}
++.mf-rate-pair {
++	display: flex;
++	flex-direction: column;
++	gap: 2px;
++}
++.mf-rate-item {
++	display: flex;
++	flex-direction: row;
++	align-items: center;
++	justify-content: space-between;
++	gap: 10px;
++	min-width: 0;
++}
++.mf-rate-item + .mf-rate-item {
++	border-top: 1px solid var(--mf-border);
++	padding-top: 2px;
++}
++.mf-rate-item .mf-kpi-head {
++	margin-bottom: 0;
++	gap: 6px;
++	flex: none;
++}
++.mf-rate-item .mf-kpi-val {
++	min-height: 0;
++	margin: 0;
++	justify-content: flex-end;
++	flex: 1;
++}
++.mf-rate-item .mf-kpi-title {
++	font-size: 12.5px;
++}
++.mf-rate-item .mf-kpi-num {
++	font-size: 21px;
++	letter-spacing: -.3px;
++}
++.mf-rate-item .mf-kpi-unit {
++	font-size: 12px;
++}
++@media (max-width: 520px) {
++	.mf-kpi-rates {
++		padding: 13px 14px;
++	}
++}
+--- a/luci-app-maofan/htdocs/luci-static/resources/maofan/overlays.js
++++ b/luci-app-maofan/htdocs/luci-static/resources/maofan/overlays.js
+@@ -1702,7 +1702,7 @@
+ 		var devices = data.devices || [];
+ 		if (state.ip) {
+ 			var activeDevice = devices.find(matchesSelectedDevice);
+-			var fLbl = activeDevice ? deviceLabel(activeDevice) : (state.ip === '__router__' ? '路由器自身' : state.ip);
++			var fLbl = activeDevice ? deviceLabel(activeDevice) : (state.ip === '__router__' ? '网关自身' : state.ip);
+ 			graphFilterChip.replaceChildren(
+ 				el('span', '', '仅看：' + fLbl),
+ 				el('span', 'mf-cm-gfilter-x', '×')
+--- a/luci-app-maofan/htdocs/luci-static/resources/view/maofan/overview.js
++++ b/luci-app-maofan/htdocs/luci-static/resources/view/maofan/overview.js
+@@ -191,7 +191,7 @@
+ 			nat: nat,
+ 			reboot: function() {
+ 				return new Promise(function(resolve, reject) {
+-					ui.showModal('重启路由器', [
++					ui.showModal('重启网关', [
+ 						E('p', {}, '重启期间网络会暂时断开，确定继续吗？'),
+ 						E('div', { 'class': 'right' }, [
+ 							E('button', {

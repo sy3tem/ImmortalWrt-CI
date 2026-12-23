@@ -187,10 +187,9 @@ jobs:
           fi
 
           # 补齐被剔除的 fullcone 默认开关（等价于原 hunk1）
-          # 注意：flow offload 在 PON（airoha）机型上会让整份 nft 规则加载失败
-          # （meta l4proto {tcp,udp} flow offload @fb -> Protocol error），
-          # 结果是 input 链没有 zone 分发规则、LAN 侧全黑（DHCP/SSH/LuCI 都不通）。
-          # 所以 PON 配置只写 fullcone，不开 offload。
+          # 注意：PON（airoha）的 flow_offloading* 由 Settings.sh 的
+          # 99_zz-pon-net-defaults 在首启时打开（排在 99_hg5580a_board_defaults
+          # 把两个值钉 0 之后）；这里仍然只写 fullcone，不在这里开 offload。
           UD=./wrt/package/base-files/files/etc/uci-defaults
           mkdir -p "$UD"
           cat > "$UD/99-fullcone-defaults" <<'EOS'

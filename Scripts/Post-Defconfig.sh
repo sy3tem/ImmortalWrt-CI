@@ -95,6 +95,19 @@ if [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f configs/common.config ]; then
 		fi
 	done
 	echo "post-defconfig: AN758x rtp2httpd 方案齐全（无 luci-app-iptv/omcproxy）"
+
+	# 默认不要硬盘休眠 / 网络共享 / WireGuard / Tailscale（它们的默认接口也一起没了）。
+	defaults_bad=""
+	for sym in luci-app-hd-idle luci-i18n-hd-idle-zh-cn hd-idle \
+	           luci-app-samba4 luci-i18n-samba4-zh-cn samba4-server \
+	           luci-proto-wireguard wireguard-tools tailscale; do
+		grep -q "^CONFIG_PACKAGE_${sym}=y" .config && defaults_bad="$defaults_bad $sym"
+	done
+	if [ -n "$defaults_bad" ]; then
+		echo "::error::AN758x 仍选中应移除的服务/接口包:$defaults_bad"
+		exit 1
+	fi
+	echo "post-defconfig: AN758x 无硬盘休眠/网络共享/WireGuard/Tailscale"
 fi
 
 # R28S 镜像配方（pine64-img）会 dd nanopi-zero2-rk3528-u-boot-rockchip.bin，

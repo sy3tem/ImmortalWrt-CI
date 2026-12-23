@@ -13,6 +13,6 @@ ImmortalWrt feeds 里的两个包，随 PON 构建一起编译：
 `luci-app-rtp2httpd/Makefile` 里的 `include ../../luci.mk` 改成
 `include $(TOPDIR)/feeds/luci/luci.mk`（原 Makefile 假定自己在 feeds/luci 下）。
 
-iptv 桥和组播设置仍由 `Scripts/Inject-ITV.sh` + `target-patch/itv/` 负责；
-其中 `97-pon-net` 是旧 PON 首启脚本，建 `pon0.30` → `br-iptv` 并让出最后一个
-LAN 口给机顶盒。
+组播设置由 `Scripts/Inject-ITV.sh` + `target-patch/itv/` 负责。默认不再创建
+`pon0.30` → `br-iptv` 的 IPTV 二层桥（旧的 97-pon-net 已删除）；需要时手动建
+`itv` 接口，组播路由 / IGMPv2 由 hotplug 自动补齐。

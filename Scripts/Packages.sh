@@ -239,6 +239,16 @@ pon-*)
 				echo "::warning::maofan 仓库里没有 packages/$d"
 			fi
 		done
+		# 只同步 ZWRT 的 MaoFan 首页改动（KPI 卡片/实时速率/网关文案），不碰 PON 页。
+		MAOFAN_PATCH="$GITHUB_WORKSPACE/target-patch/maofan/zwrt-homepage.patch"
+		if [ -f "$MAOFAN_PATCH" ]; then
+			if ( cd "$TREE_ROOT/package/maofan" && patch -p1 --forward < "$MAOFAN_PATCH" ); then
+				echo "maofan homepage: ZWRT KPI/实时速率/网关文案 sync applied"
+			else
+				echo "::error::maofan homepage patch failed"
+				exit 1
+			fi
+		fi
 	else
 		echo "::warning::maofan 克隆失败（离线/网络限制），本次不带主题与仪表盘"
 		rmdir "$TREE_ROOT/package/maofan" 2>/dev/null || true

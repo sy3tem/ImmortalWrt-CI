@@ -70,6 +70,15 @@ CONFIG_PACKAGE_luci-app-rtp2httpd=y
 CONFIG_PACKAGE_luci-i18n-rtp2httpd-zh-cn=y
 EOF
 fi
+# 上游默认带的服务/接口这里都不要：硬盘休眠、网络共享、WireGuard / Tailscale
+# 的默认接口（wg / tailscale0）。kmod-wireguard 留着但去掉 sessions/proto 不会出场。
+if [ "$AN758X" = 1 ]; then
+	for sym in luci-app-hd-idle luci-i18n-hd-idle-zh-cn hd-idle \
+	           luci-app-samba4 luci-i18n-samba4-zh-cn samba4-server \
+	           luci-proto-wireguard wireguard-tools tailscale; do
+		sed -i "s/^CONFIG_PACKAGE_${sym}=y$/# CONFIG_PACKAGE_${sym} is not set/" ./.config
+	done
+fi
 
 # ---- apk feed = official (snapshots) ----
 # dependency chain: IMAGEOPT -> VERSIONOPT -> VERSION_REPO (all three required,
@@ -146,6 +155,36 @@ exit 0
 EOF
 	chmod +x "$UDIR/999-luci-theme"
 	echo "AN758x: default theme -> $WRT_THEME"
+fi
+
+# ---- AN758x: 旧默认网络清理 + 硬件加速默认打开 -------------------------------
+# 1) 不再自动创建 IPTV 二层桥（br-iptv）；升级保留的旧网段/zone 也清掉
+# 2) 去掉旧配置里残留的 wg / tailscale0 接口
+# 3) 上游 99_hg5580a_board_defaults 会把 flow_offloading* 钉成 0；文件名必须排在
+#    它后面（99_zz... 大于 99_h...），首启/升级后再设成 1
+if [ "$AN758X" = 1 ]; then
+	cat > "$UDIR/99_zz-pon-net-defaults" <<'EOF'
+#!/bin/sh
+uci -q delete network.iptv_vlan
+uci -q delete network.iptv_bridge
+uci -q delete network.iptv
+for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.proto='wireguard'$/\1/p; s/^network\.\([^.=]*\)\.proto='tailscale'$/\1/p"); do
+	uci -q delete "network.$sec"
+done
+uci -q commit network
+uci -q delete firewall.iptv
+uci -q commit firewall
+if [ "$(uci -q get rtp2httpd.@instance[0].upstream_interface_multicast)" = "br-iptv" ]; then
+	uci -q delete rtp2httpd.@instance[0].upstream_interface_multicast
+	uci -q commit rtp2httpd
+fi
+uci -q set firewall.@defaults[0].flow_offloading='1'
+uci -q set firewall.@defaults[0].flow_offloading_hw='1'
+uci -q commit firewall
+exit 0
+EOF
+	chmod +x "$UDIR/99_zz-pon-net-defaults"
+	echo "AN758x: old br-iptv/tailscale0/wg defaults removed; hardware offload -> on"
 fi
 
 # ==============================================================================

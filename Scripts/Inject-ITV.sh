@@ -18,10 +18,11 @@ FW_CONF="./package/network/config/firewall/files/firewall.config"
 echo "===== Inject ITV (IPTV) support ====="
 
 # ---- 1) firewall zone baked into the shipped config ----
-# PON 系列跳过静态 itv zone：那边接口叫 iptv（br-iptv），zone 由 97-pon-net 建。
+# PON 不再默认建 IPTV 二层桥；也不预置空 itv zone，等用户手工建 itv/iptv
+# 接口后由 hotplug 脚本创建 zone。
 case "${WRT_CONFIG,,}" in
 pon-*)
-	echo "[1] PON: skip static itv zone (iptv zone comes from 97-pon-net)"
+	echo "[1] PON: skip static itv zone (no default IPTV bridge)"
 	;;
 *)
 	if [ -f "$FW_CONF" ] && ! grep -q "^	option name		itv$" "$FW_CONF"; then
@@ -66,13 +67,5 @@ exit 0
 EOS
 chmod +x "$UDIR/98-rtp2httpd-enable"
 echo "[4] uci-defaults 98-rtp2httpd-enable installed"
-
-# ---- 5) PON: 首启 IPTV 二层桥（pon0.30 -> br-iptv，旧 97-pon-net）----
-case "${WRT_CONFIG,,}" in
-pon-*)
-	install -D -m 755 "$PATCH_DIR/97-pon-net" "$UDIR/97-pon-net"
-	echo "[5] uci-defaults 97-pon-net installed (pon0.30 -> br-iptv)"
-	;;
-esac
 
 echo "===== Inject ITV done ====="
