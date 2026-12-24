@@ -74,7 +74,9 @@ jobs:
         # （见历史 run：01:02 -> 04:16），是整条流水线最不可控的一段，直接去掉。
         # 官方 init_build_environment.sh 仍会用，但限时 8 分钟；超时就退回本文件
         # 自带的依赖清单，保证这一步最长 15 分钟。
-        timeout-minutes: 20
+        # apt 从 azure 镜像拉包时速度波动很大（曾见 30MB 的 libclang-21-dev 拖了 15 分钟），
+        # 放宽到 30 分钟；同时去掉编译用不到的 libclang-dev，把下载量从 ~45MB 降到 ~15MB。
+        timeout-minutes: 30
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
@@ -90,9 +92,11 @@ jobs:
             zlib1g-dev file wget curl subversion flex bison bc cpio time swig libelf-dev \
             liblzma-dev device-tree-compiler u-boot-tools ccache dos2unix libfuse-dev \
             zstd xxd patch diffstat quilt autoconf automake libtool pkg-config \
-            clang llvm lld libclang-dev"
+            clang llvm lld"
           EXTRA="python3-distutils libncurses5-dev"
-          sudo -E apt-get -yq --no-install-recommends install $DEPS
+          # libclang-dev 不再安装：它只带 clang C API 头文件，本仓库不编 llvm-bpf
+          # （Prepare-Build-Host 复用 runner 的 clang/opt/llc），却是 30MB 下载大头。
+          sudo -E apt-get -yq -o Acquire::Retries=3 --no-install-recommends install $DEPS
           sudo -E apt-get -yq install $EXTRA 2>/dev/null || true
 
           # 默认跳过官方 init_build_environment.sh：该脚本会拉取并安装 texlive /
