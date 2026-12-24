@@ -80,9 +80,10 @@ jobs:
         run: |
           set -o pipefail
 
-          # 换更快的 apt 源：runner 默认的 azure.archive.ubuntu.com 高峰期只有几十 KB/s
-          # （曾把 30MB 的包拖了 15 分钟）。这里对候选源实测下载速度，选最快的写入
-          # sources；若 update 失败自动恢复原源，避免把构建卡死在换源上。
+          # 换更快的 apt 源：GitHub runner 在海外，默认 azure.archive.ubuntu.com 高峰期
+          # 只有几十 KB/s（曾把 30MB 的包拖了 15 分钟）。候选只列海外常用官方/高校/云镜像
+          # （不放国内源，跨太平洋反而慢），在 runner 上实测下载速度选最快的写入 sources；
+          # 若 update 失败自动恢复原源，避免把构建卡死在换源上。
           CODENAME=$(. /etc/os-release && echo "${VERSION_CODENAME:-noble}")
           MIRRORS=(
             http://azure.archive.ubuntu.com/ubuntu
@@ -90,11 +91,11 @@ jobs:
             http://us.archive.ubuntu.com/ubuntu
             https://mirrors.edge.kernel.org/ubuntu
             https://mirror.math.princeton.edu/pub/ubuntu
-            https://mirrors.aliyun.com/ubuntu
-            https://mirrors.tuna.tsinghua.edu.cn/ubuntu
-            https://mirrors.ustc.edu.cn/ubuntu
-            https://mirrors.cloud.tencent.com/ubuntu
-            https://mirrors.huaweicloud.com/ubuntu
+            https://mirror.rackspace.com/ubuntu
+            https://ftp.osuosl.org/pub/ubuntu
+            http://mirrors.mit.edu/ubuntu
+            https://mirror.umd.edu/ubuntu
+            https://mirror.hetzner.com/ubuntu/packages
           )
           BEST=""; BEST_SPEED=0
           for m in "${MIRRORS[@]}"; do
