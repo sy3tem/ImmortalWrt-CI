@@ -74,15 +74,62 @@ jobs:
         # （见历史 run：01:02 -> 04:16），是整条流水线最不可控的一段，直接去掉。
         # 官方 init_build_environment.sh 仍会用，但限时 8 分钟；超时就退回本文件
         # 自带的依赖清单，保证这一步最长 15 分钟。
-        # apt 从 azure 镜像拉包时速度波动很大（曾见 30MB 的 libclang-21-dev 拖了 15 分钟），
-        # 放宽到 30 分钟；同时去掉编译用不到的 libclang-dev，把下载量从 ~45MB 降到 ~15MB。
-        timeout-minutes: 30
+        timeout-minutes: 20
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           set -o pipefail
 
-          sudo -E apt-get -yq update
+          # 换更快的 apt 源：runner 默认的 azure.archive.ubuntu.com 高峰期只有几十 KB/s
+          # （曾把 30MB 的包拖了 15 分钟）。这里对候选源实测下载速度，选最快的写入
+          # sources；若 update 失败自动恢复原源，避免把构建卡死在换源上。
+          CODENAME=$(. /etc/os-release && echo "${VERSION_CODENAME:-noble}")
+          MIRRORS=(
+            http://azure.archive.ubuntu.com/ubuntu
+            http://archive.ubuntu.com/ubuntu
+            http://us.archive.ubuntu.com/ubuntu
+            https://mirrors.edge.kernel.org/ubuntu
+            https://mirror.math.princeton.edu/pub/ubuntu
+            https://mirrors.aliyun.com/ubuntu
+            https://mirrors.tuna.tsinghua.edu.cn/ubuntu
+            https://mirrors.ustc.edu.cn/ubuntu
+            https://mirrors.cloud.tencent.com/ubuntu
+            https://mirrors.huaweicloud.com/ubuntu
+          )
+          BEST=""; BEST_SPEED=0
+          for m in "${MIRRORS[@]}"; do
+            out=$(curl -sL --connect-timeout 3 --max-time 6 -o /dev/null \
+              -w '%{http_code} %{speed_download}' \
+              "${m}/dists/${CODENAME}-updates/Release" 2>/dev/null || true)
+            code=${out%% *}; speed=${out#* }; speed=${speed%%.*}
+            case "$code" in 200) ;; *) continue ;; esac
+            case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
+            echo "apt mirror: $m -> $((speed / 1024)) KB/s"
+            if [ "$speed" -gt "$BEST_SPEED" ]; then BEST="$m"; BEST_SPEED="$speed"; fi
+          done
+          if [ -n "$BEST" ]; then
+            echo "== apt mirror selected: $BEST ($((BEST_SPEED / 1024)) KB/s) =="
+            sudo cp -a /etc/apt/sources.list.d /tmp/apt-sources.list.d.bak 2>/dev/null || true
+            sudo cp -a /etc/apt/sources.list /tmp/apt-sources.list.bak 2>/dev/null || true
+            for f in /etc/apt/sources.list.d/*.sources; do
+              [ -f "$f" ] || continue
+              if grep -qE 'ubuntu\.com/ubuntu|security\.ubuntu\.com' "$f"; then
+                sudo sed -i -E "s#^URIs:.*#URIs: ${BEST}/#" "$f"
+              fi
+            done
+            if [ -f /etc/apt/sources.list ] && grep -qE 'ubuntu\.com/ubuntu|security\.ubuntu\.com' /etc/apt/sources.list; then
+              sudo sed -i -E "/ubuntu\.com\/ubuntu|security\.ubuntu\.com/ s#https?://[^[:space:]]+#${BEST}/#" /etc/apt/sources.list
+            fi
+          else
+            echo "WARN: no apt mirror responded, keep default sources"
+          fi
+          if ! sudo -E apt-get -yq update; then
+            echo "WARN: apt update failed with selected mirror, restoring original sources"
+            sudo rm -rf /etc/apt/sources.list.d
+            sudo cp -a /tmp/apt-sources.list.d.bak /etc/apt/sources.list.d 2>/dev/null || true
+            [ -f /tmp/apt-sources.list.bak ] && sudo cp -a /tmp/apt-sources.list.bak /etc/apt/sources.list || true
+            sudo -E apt-get -yq update
+          fi
           sudo -E apt-get -yq purge firefox 2>/dev/null || true
 
           # clang/llvm/lld：给 BPF 工具链用（见 Scripts/Prepare-Build-Host.sh，
