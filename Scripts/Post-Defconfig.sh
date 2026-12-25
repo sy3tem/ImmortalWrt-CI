@@ -55,14 +55,16 @@ if [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f configs/common.config ]; then
 		exit 1
 	fi
 
-	# 内核固定用上游的测试版 7.4（configs/kernel-7.4.config -> CONFIG_TESTING_KERNEL=y）
-	if ! grep -q '^CONFIG_TESTING_KERNEL=y' .config; then
-		echo "::error::AN758x 未选中 CONFIG_TESTING_KERNEL=y（应为 Linux 7.4）"
+	# 内核固定用上游的 Linux 7.4。2026-12-25 上游把 7.4 转正（KERNEL_PATCHVER:=7.4），
+	# CONFIG_TESTING_KERNEL 这个 Kconfig 符号已不存在、会被 defconfig 丢弃，改看最终
+	# .config 里的 CONFIG_LINUX_7_4=y，并兼容新旧两种 Makefile 写法。
+	if ! grep -q '^CONFIG_LINUX_7_4=y' .config; then
+		echo "::error::AN758x 未选中 CONFIG_LINUX_7_4=y（应为 Linux 7.4）"
 		exit 1
 	fi
-	KVER=$(grep -oP '^KERNEL_TESTING_PATCHVER:=\K.*' target/linux/airoha/Makefile 2>/dev/null)
-	echo "post-defconfig: AN758x kernel = $KVER (testing)"
-	[ "$KVER" = "7.4" ] || { echo "::error::AN758x KERNEL_TESTING_PATCHVER=$KVER，应为 7.4"; exit 1; }
+	KVER=$(grep -oP '^KERNEL_(TESTING_)?PATCHVER:=\K.*' target/linux/airoha/Makefile 2>/dev/null | head -1)
+	echo "post-defconfig: AN758x kernel = $KVER"
+	[ "$KVER" = "7.4" ] || { echo "::error::AN758x KERNEL_PATCHVER=$KVER，应为 7.4"; exit 1; }
 
 	# PON 的主题是 MaoFan v1.3.2（主题 + 仪表盘 + 采集器 + STUN）；缺包时直接失败，
 	# 别让 kconfig 静默丢掉包后还发一个没有主题的 Release。
