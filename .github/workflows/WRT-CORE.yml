@@ -545,7 +545,14 @@ jobs:
               # 兜底：若文件名里没有 target 关键字（多 profile 配置、或上游改名），
               # 退化为「去掉 immortalwrt-snapshot-r0-<hash>- 前缀」，避免二次拼接
               [ -n "$name" ] || name="$(printf '%s' "$base" | sed -E 's/^[^-]+-snapshot-r[0-9]+-[0-9a-f]+-//')"
-              mv -f "$f" "${WRT_INFO}-${WRT_BRANCH}-${name}${FULL_MARK}-${WRT_USER}-${WRT_DATE}.${ext}"
+              # 上游 .manifest 是平台级的、不含设备名：同平台并行编多个配置且
+              # WRT_DATE 落在同一秒时文件名完全相同，后上传的会删掉先上传的重传
+              # （overwrite_files），前一个 job 的 action-gh-release 收据校验随即
+              # 报 missing uploaded asset IDs（2026-12-29 QCA-ALL #92）。
+              # 给 manifest 带上配置名，保证并行配置各自保留一份清单。
+              CFG_MARK=""
+              [ "$ext" = "manifest" ] && CFG_MARK="-${WRT_CONFIG}"
+              mv -f "$f" "${WRT_INFO}-${WRT_BRANCH}-${name}${FULL_MARK}${CFG_MARK}-${WRT_USER}-${WRT_DATE}.${ext}"
             done
             rm -f ./*u-boot*
             cd ..
