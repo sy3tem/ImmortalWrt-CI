@@ -14,6 +14,10 @@
 name: BCM-TOOLS
 
 on:
+  # 仅用于 feat/bcm-tools 分支自测（默认分支不监听 push，手动用 workflow_dispatch）。
+  push:
+    branches:
+      - 'feat/bcm-tools'
   workflow_dispatch:
     inputs:
       UBOOT_REF:
@@ -37,6 +41,8 @@ permissions: write-all
 env:
   UBOOT_REPO: https://github.com/crysister/bcm685xx-uboot.git
   TOOLS_REPO: https://github.com/crysister/bcm685xx-migration-tools.git
+  UBOOT_REF: ${{ inputs.UBOOT_REF || 'main' }}
+  TOOLS_REF: ${{ inputs.TOOLS_REF || 'main' }}
 
 jobs:
   uboot:
@@ -54,7 +60,7 @@ jobs:
       - name: Clone U-Boot
         run: |
           set -eu
-          git clone --depth 1 --single-branch --branch "${{ inputs.UBOOT_REF }}" "$UBOOT_REPO" uboot
+          git clone --depth 1 --single-branch --branch "$UBOOT_REF" "$UBOOT_REPO" uboot
           cd uboot
           echo "UBOOT_HASH=$(git log -1 --pretty=format:'%h')" >> "$GITHUB_ENV"
 
@@ -111,7 +117,7 @@ jobs:
       - name: Clone migration-tools
         run: |
           set -eu
-          git clone --depth 1 --single-branch --branch "${{ inputs.TOOLS_REF }}" "$TOOLS_REPO" migration-tools
+          git clone --depth 1 --single-branch --branch "$TOOLS_REF" "$TOOLS_REPO" migration-tools
           cd migration-tools
           echo "TOOLS_HASH=$(git log -1 --pretty=format:'%h')" >> "$GITHUB_ENV"
 
@@ -158,7 +164,7 @@ jobs:
   publish:
     name: Publish tools release
     needs: [uboot, migration]
-    if: ${{ inputs.RELEASE }}
+    if: ${{ github.event_name == 'push' || inputs.RELEASE == true }}
     runs-on: ubuntu-latest
     steps:
       - name: Date
