@@ -14,10 +14,6 @@
 name: BCM-TOOLS
 
 on:
-  # 仅用于 feat/bcm-tools 分支自测（默认分支不监听 push，手动用 workflow_dispatch）。
-  push:
-    branches:
-      - 'feat/bcm-tools'
   workflow_dispatch:
     inputs:
       UBOOT_REF:
@@ -164,7 +160,7 @@ jobs:
   publish:
     name: Publish tools release
     needs: [uboot, migration]
-    if: ${{ github.event_name == 'push' || inputs.RELEASE == true }}
+    if: ${{ inputs.RELEASE == true }}
     runs-on: ubuntu-latest
     steps:
       - name: Date
