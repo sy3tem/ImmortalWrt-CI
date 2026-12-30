@@ -195,11 +195,12 @@ jobs:
           # 固件名里的发行者段（日期之前），取仓库 owner，例如 …-sy3tem-26.11.22-09.51.21.img.gz
           echo "WRT_USER=${GITHUB_REPOSITORY_OWNER}" >> $GITHUB_ENV
           echo "WRT_TARGET=$(grep -m 1 -oP '^CONFIG_TARGET_\K[\w]+(?=\=y)' ./Config/$WRT_CONFIG.txt)" >> $GITHUB_ENV
-          # Release 按平台分开，用它当标签前缀：rockchip→rk、qualcommax→qca、airoha→pon
+          # Release 按平台分开，用它当标签前缀：rockchip→rk、qualcommax→qca、airoha→pon、bcmbca→bcm
           case "$(grep -m 1 -oP '^CONFIG_TARGET_\K[\w]+(?=\=y)' ./Config/$WRT_CONFIG.txt)" in
             rockchip)   echo "WRT_FAMILY=rk"  >> $GITHUB_ENV ;;
             qualcommax) echo "WRT_FAMILY=qca" >> $GITHUB_ENV ;;
             airoha)     echo "WRT_FAMILY=pon" >> $GITHUB_ENV ;;
+            bcmbca)     echo "WRT_FAMILY=bcm" >> $GITHUB_ENV ;;
             *)          echo "WRT_FAMILY=other" >> $GITHUB_ENV ;;
           esac
           echo "WRT_KVER=none" >> $GITHUB_ENV
@@ -364,6 +365,14 @@ jobs:
             for mk in target/linux/airoha/image/an7581.mk target/linux/airoha/image/an7583.mk; do
               [ -f "$mk" ] && sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' "$mk"
             done
+          elif [[ "${WRT_CONFIG^^}" == BCM685XX-* ]]; then
+            # crysister/bcm685xx-immortalwrt（天翼 TEWA-1108V）：与 PON 一样，包清单 / 内核 /
+            # 驱动 / LuCI 全部以上游 configs/bcm685xx.config 为准；本仓库的
+            # Config/BCM685XX-1108V.txt 只留 target 段与镜像开关。
+            [ -f ./configs/bcm685xx.config ] || { echo "::error::BCM685xx 源码树缺少 configs/bcm685xx.config"; exit 1; }
+            echo "source: BCM685xx — use upstream configs/bcm685xx.config"
+            cat ./configs/bcm685xx.config >> .config
+            cat "$GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt" >> .config
           elif [[ "${WRT_CONFIG,,}" == *"test"* ]]; then
             cat $GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt >> .config
           else
@@ -559,6 +568,42 @@ jobs:
 
             make clean -j$(nproc)
           fi
+
+      - name: Verify TEWA-1108V firmware
+        # 只发 TEWA-1108V：squashfs-sysupgrade.itb（Web 刷写）和 initramfs-recovery.itb
+        # （内存启动 / 救援）都要在，FIT 头必须正确；出现别的机型镜像直接失败，防误刷。
+        # 同时查最终装机清单，确保 BCM685xx 的 SYS / Runner / PON / FXS 栈没被静默丢掉。
+        if: env.WRT_TEST != 'true' && startsWith(env.WRT_CONFIG, 'BCM685XX-')
+        run: |
+          set -eu
+          shopt -s nullglob
+          ITBS=(./wrt/upload/*.itb)
+          [ "${#ITBS[@]}" -gt 0 ] || { echo "::error::no .itb produced"; exit 1; }
+          ok_sys=0; ok_rec=0
+          for f in "${ITBS[@]}"; do
+            case "$f" in
+              *tianyi_tewa_1108v*) echo "image: $f" ;;
+              *) echo "::error::unexpected image (not TEWA-1108V): $f"; exit 1 ;;
+            esac
+            case "$f" in *tianyi_tewa_1108v*squashfs-sysupgrade*.itb) ok_sys=1 ;; esac
+            case "$f" in *tianyi_tewa_1108v*initramfs-recovery*.itb) ok_rec=1 ;; esac
+            if [ "$(head -c 4 "$f" | od -An -tx1 | tr -d ' \n')" != "d00dfeed" ]; then
+              echo "::error::not a FIT image: $f"; exit 1
+            fi
+          done
+          [ "$ok_sys" = 1 ] || { echo "::error::missing TEWA-1108V squashfs-sysupgrade.itb"; exit 1; }
+          [ "$ok_rec" = 1 ] || { echo "::error::missing TEWA-1108V initramfs-recovery.itb"; exit 1; }
+          MANS=(./wrt/upload/*.manifest)
+          [ "${#MANS[@]}" -gt 0 ] || { echo "::error::no .manifest produced"; exit 1; }
+          for MAN in "${MANS[@]}"; do
+            for PKG in kmod-bcm6856-sys kmod-bcm6856-rnr-offload bcm6856-rnr-offload \
+                       kmod-bcm6856-pon bcm6856-pon \
+                       kmod-bcm6856-fxs bcm6856-fxs-sip bcm6856-fxs-h248 \
+                       luci-app-bcm6856-fxs luci-app-bcm685xx-qos luci-app-bcm685xx-iptv; do
+              grep -qE "^$PKG " "$MAN" || { echo "::error file=$MAN::BCM685xx stack incomplete: missing $PKG"; exit 1; }
+            done
+          done
+          echo "OK: TEWA-1108V sysupgrade + initramfs-recovery + BCM685xx stack present"
 
       - name: Verify PON stack
         # PON 栈门禁：固件少了 PON 驱动或用户态照样能开机、能进 LuCI，

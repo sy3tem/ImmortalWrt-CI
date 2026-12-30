@@ -11,6 +11,7 @@
 | 京东云 亚瑟 RE-SS-01 | ipq6000 | 同上 |
 | 京东云 雅典娜 RE-CS-02 | ipq6010 | 同上 |
 | Nokia XG-040G-MD/MF、FiberHome HG5585F/HG5580A 等光猫 | Airoha AN7581 / AN7583 | `OpenONU/AN758x` |
+| 天翼 TEWA-1108V | bcmbca（BCM68560_B1） | `crysister/bcm685xx-immortalwrt` |
 
 光猫的源码不一样，原因写在下面「光猫」那一节。
 
@@ -27,6 +28,7 @@ Actions → 选 workflow → Run workflow。
 | `RK-ALL` | R28S-WIFI、RT28 |
 | `QCA-ALL` | 亚瑟、雅典娜（各一个带 WiFi 的配置） |
 | `PON-ALL` | 光猫，默认编 `PON-AN7581` + `PON-AN7583`（各编上游全量设备） |
+| `BCM-ALL` | 天翼 TEWA-1108V（BCM685xx） |
 | `WRT-TEST` | 单个配置试跑 |
 | `Auto-Clean` | 每天清旧 Release，清完顺带重编一轮 |
 | `Cache-Clean` | 每周清 ccache |
@@ -51,6 +53,7 @@ Release 按平台分开，标签是 `<平台>-<日期>`：
 rk-26.11.22     Rockchip（R28S / RT28）
 qca-26.11.22    Qualcommax（亚瑟 / 雅典娜）
 pon-26.11.22    Airoha 光猫
+bcm-26.11.22    BCM685xx（天翼 TEWA-1108V）
 ```
 
 同平台同一天多次构建会合并进同一个 Release，不会混到别的平台里。Auto-Clean 每天清理时也是按平台各留最新一个。
@@ -86,9 +89,48 @@ pon-26.11.22    Airoha 光猫
 
 刷机按上游流程：U-Boot 网页「刷写系统」刷 `.itb`，救砖用同名的 `-initramfs-recovery.itb`。
 
+## 天翼 TEWA-1108V（BCM685xx）
+
+天翼 TEWA-1108V 是 Broadcom **BCM68560_B1**（2.5G×1 + 1G×3 四个网口，无 WiFi，带 FXS 电话口），
+DT `brcm,bcm96856` / `brcm,bcm6856` / `tianyi,tewa-1108v`，原厂 MTD 是 `loader` + `image`。
+源码用 [crysister/bcm685xx-immortalwrt](https://github.com/crysister/bcm685xx-immortalwrt) `master`：
+ImmortalWrt 主线 + Linux 6.18，自带 `target/linux/bcmbca`（纯源码 XRDP 驱动），
+`feeds.conf.default` 里已带 `bcm685xx-packages` feed（Runner / SYS / PON / FXS / SIP / H.248）。
+
+构建方式（**配置以上游为准**）：
+
+- **配置**：WRT-CORE 在 `Custom Settings` 里把上游 `configs/bcm685xx.config` 拼进 `.config`；
+  `Config/BCM685XX-1108V.txt` 只留 target 段和镜像开关。默认 IP `192.168.1.1`、root / `password`。
+- **产物**：`...-bcmbca-generic-tianyi_tewa_1108v-squashfs-sysupgrade-sy3tem-<时间>.itb`（Web 刷写用）
+  和 `...-tianyi_tewa_1108v-initramfs-recovery-sy3tem-<时间>.itb`（内存启动 / 救援）；只发 `.itb`，不发 bootloader。
+- **门禁**：`Post-Defconfig.sh` 断言单机型、目标设备、Linux 6.18、initramfs + squashfs 和 BCM685xx 核心包；
+  编完 WRT-CORE 再查 `upload/*.itb` 必须全部是 TEWA-1108V、FIT 头正确、`.manifest` 里 SYS / Runner / PON / FXS 栈齐全，
+  出现别的机型的镜像直接失败，不发 Release。
+
+**刷机路线（动手前先确认机型）**：
+
+1. **备份**：用 [bcm685xx-factory](https://github.com/crysister/bcm685xx-factory) `backup -o /tmp/factory.bin --raw-dir ... --extract-dir ...`
+   保存 64 KiB `factory` 板级数据（MAC / SN / 光模块校准）；用
+   [bcm685xx-migration-tools](https://github.com/crysister/bcm685xx-migration-tools) 的 Web 向导或 CLI 备份全部 MTD / UBI，并核对 SHA-256。
+2. **装 U-Boot**：用 `tewa_1108v_defconfig` 编 [bcm685xx-uboot](https://github.com/crysister/bcm685xx-uboot) 2026.07 得到 `u-boot.bin`
+   （上游仓库目前不发预编译 Release，U-Boot 和 Rust 工具都要自己编）。先 `bcm685xx-migration-tools --board tewa-1108v --check`、
+   `--dry-run u-boot.bin`，通过后再 `--install u-boot.bin`（或直接跑 `--listen 0.0.0.0:3333` 用 Web 向导）。
+   工具自动识别 `loader` + `image`，严格校验 `brcm,bcm96856` FDT，只改 loader uEnv（PEB 5→2）和 `vol_id>=20` 的 UBI 卷，
+   不碰原厂卷；回退用 `--uninstall`。
+3. **刷 ImmortalWrt**：上电时按住 Reset 到 6 颗指示灯流水后松手，电脑接 LAN 口访问 `http://192.168.1.1`，
+   在「固件升级」上传 `...-squashfs-sysupgrade.itb`（FIT，单次 ≤64 MiB，写 `owrt` 卷并读回校验），
+   再去「启动与双启动」点「立即启动第三方系统」。救援可在「内存启动」上传 `initramfs-recovery.itb`，或在 Web 恢复里重刷。
+4. **回原厂**：U-Boot Web「启动与双启动」切回原厂（单次或默认），或 `bcm685xx-migration-tools --uninstall`；用备份恢复原厂卷。
+
+ > ⚠ **每次刷机动手前必须确认设备型号**：天翼 TEWA-1108V ≠ Sony NSD-G3000T。后者是 BCM68580_B0
+ > （`brcm,bcm96858`，CFE + 19 个 MTD），虽然同属 BCM685xx，U-Boot、迁移工具和固件都不能混用；
+ > 更不能误刷 G100P / G7615V2 等其它网关。确认机身标签、原厂 Web 型号和 `/proc/device-tree/compatible`
+ > 都对得上 TEWA-1108V / `brcm,bcm96856` 再动手；对不上就停手复核。
+
 ## 登录
 
 - root / `password`
+- 天翼 TEWA-1108V：`192.168.1.1`（与 U-Boot Web 恢复同地址，不同时提供），无 WiFi
 - WiFi `DWRT` / `12345678`
 - 主机名 `ImmortalWrt`
 
@@ -96,7 +138,7 @@ pon-26.11.22    Airoha 光猫
 
 ```
 .github/workflows/   WRT-CORE.yml 是编译核心，其它只是传参数调它
-Config/              每个配置一个 txt；GENERAL.txt 拼在前面，PON 走上游 configs/
+Config/              每个配置一个 txt；GENERAL.txt 拼在前面，PON / BCM 走上游 configs/
 Scripts/             Settings.sh 管默认值，Packages.sh 管第三方包，Inject-*.sh 是各平台注入
 target-patch/        各平台的增量文件：dts、init.d、uci-defaults
 ```

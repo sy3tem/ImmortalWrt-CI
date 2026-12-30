@@ -237,8 +237,13 @@ pon-*)
 	# scripts/patch-feeds.py），这里只保留 IP / 主题 / 自定义包三项定制。
 	echo "AN758x: PON 栈由上游提供，无额外注入"
 	;;
+*1108v*|*bcm685xx*)
+	# 天翼 TEWA-1108V（BCM68560_B1）：target/驱动/包由 crysister/bcm685xx-immortalwrt
+	# 上游树提供（target/linux/bcmbca + bcm685xx-packages feed），不需要额外平台注入。
+	echo "BCM685xx (TEWA-1108V): using upstream in-tree support (no injection needed)"
+	;;
 *)
-	# 本仓库只维护 ARM 实机（rockchip / qualcommax）；ARMSR / x86 已整体移除。
+	# 本仓库只维护 ARM 实机（rockchip / qualcommax / airoha / bcmbca）；ARMSR / x86 已整体移除。
 	echo "WARN: unknown config '$WRT_CONFIG' — no platform injection applied"
 	;;
 esac

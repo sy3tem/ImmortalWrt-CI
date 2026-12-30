@@ -122,4 +122,41 @@ if [[ "${WRT_CONFIG^^}" == *R28S* ]]; then
 	echo "post-defconfig: R28S u-boot-nanopi-zero2-rk3528 selected"
 fi
 
+# ---- 天翼 TEWA-1108V（BCM685xx）：防止 defconfig 静默丢设备 / 丢镜像 / 丢包 -------
+# 配置以上游 configs/bcm685xx.config 为准；这里只做断言，不改包清单。
+if [[ "${WRT_CONFIG^^}" == BCM685XX-* ]]; then
+	[ -f configs/bcm685xx.config ] || { echo "::error::BCM685xx 源码树缺少 configs/bcm685xx.config"; exit 1; }
+
+	# 单机型：必须走 target profile choice，且不能是 MULTI_PROFILE（否则会带出别的设备）
+	if grep -q '^CONFIG_TARGET_MULTI_PROFILE=y$' .config; then
+		echo "::error::BCM685xx 配置错误：MULTI_PROFILE 被打开（本次只编 TEWA-1108V）"
+		exit 1
+	fi
+	grep -q '^CONFIG_TARGET_bcmbca=y$' .config && \
+	grep -q '^CONFIG_TARGET_bcmbca_generic=y$' .config && \
+	grep -q '^CONFIG_TARGET_bcmbca_generic_DEVICE_tianyi_tewa_1108v=y$' .config || {
+		echo "::error::TEWA-1108V target 未生效（应选中 bcmbca/generic/tianyi_tewa_1108v）"
+		exit 1
+	}
+
+	grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config || { echo "::error::缺少 initramfs-recovery 镜像（CONFIG_TARGET_ROOTFS_INITRAMFS）"; exit 1; }
+	grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config || { echo "::error::缺少 squashfs sysupgrade 镜像（CONFIG_TARGET_ROOTFS_SQUASHFS）"; exit 1; }
+
+	KVER=$(grep -oP '^KERNEL_PATCHVER:=\K.*' target/linux/bcmbca/Makefile 2>/dev/null | head -1)
+	[ "$KVER" = "6.18" ] || { echo "::error::bcmbca KERNEL_PATCHVER=$KVER，应为 6.18"; exit 1; }
+
+	missing=""
+	for sym in kmod-bcm6856-sys kmod-bcm6856-rnr-offload bcm6856-rnr-offload \
+	           kmod-bcm6856-pon bcm6856-pon \
+	           kmod-bcm6856-fxs bcm6856-fxs-sip bcm6856-fxs-h248 \
+	           luci-lib-bcm685xx-ui luci-app-bcm685xx-qos luci-app-bcm685xx-iptv; do
+		grep -q "^CONFIG_PACKAGE_${sym}=y$" .config || missing="$missing $sym"
+	done
+	if [ -n "$missing" ]; then
+		echo "::error::BCM685xx defconfig 后缺包:$missing"
+		exit 1
+	fi
+	echo "post-defconfig: TEWA-1108V / Linux $KVER / BCM685xx 栈齐全"
+fi
+
 echo "post-defconfig: done"

@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Broadcom BCM685xx (天翼 TEWA-1108V) build.
+#
+# Device : 天翼 TEWA-1108V (Broadcom BCM68560_B1, 2.5G×1 + 1G×3, 无 WiFi, 带 FXS)
+# Source : crysister/bcm685xx-immortalwrt @ master
+#          target/linux/bcmbca（Linux 6.18 + 纯源码 XRDP 驱动），
+#          feeds.conf.default 自带 bcm685xx-packages（Runner / SYS / PON / FXS / SIP / H.248）。
+# Config : 以上游 configs/bcm685xx.config 为准（WRT-CORE 自动拼入）；
+#          Config/BCM685XX-1108V.txt 只留 target 段与 initramfs/squashfs 开关。
+# 产物   : <源码>-<分支>-bcmbca-generic-tianyi_tewa_1108v-squashfs-sysupgrade-…itb
+#          <源码>-<分支>-bcmbca-generic-tianyi_tewa_1108v-initramfs-recovery-…itb
+# 刷机   : 先确认设备是天翼 TEWA-1108V（BCM68560_B1 / brcm,bcm96856），
+#          用 tewa_1108v_defconfig 编出的 U-Boot（bcm685xx-migration-tools 安装），
+#          再进 U-Boot Web 恢复（192.168.1.1）上传 squashfs-sysupgrade.itb。
+#          不要刷 Sony NSD-G3000T（BCM68580_B0 / brcm,bcm96858）或其它 BCM685xx 机型。
+
+name: BCM-ALL
+
+on:
+  workflow_run:
+    workflows: ["Auto-Clean"]
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      CONFIGS:
+        description: 'JSON 数组，如 ["BCM685XX-1108V"]；留空则编译全部。'
+        required: false
+        type: string
+      PACKAGE:
+        description: '手动调整插件包，多个用换行符隔开。'
+        required: false
+        type: string
+      TEST:
+        description: '仅输出配置文件，不编译固件。'
+        default: 'false'
+        required: false
+        type: boolean
+
+permissions: write-all
+
+jobs:
+  config:
+    name: ${{matrix.CONFIG}}
+    strategy:
+      fail-fast: false
+      matrix:
+        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["BCM685XX-1108V"]') }}
+        SOURCE: [crysister/bcm685xx-immortalwrt]
+        BRANCH: [master]
+
+    uses: ./.github/workflows/WRT-CORE.yml
+    with:
+      WRT_CONFIG: ${{matrix.CONFIG}}
+      WRT_THEME: argon
+      WRT_NAME: ImmortalWrt
+      WRT_SSID: DWRT
+      WRT_WORD: 12345678
+      WRT_IP: 192.168.1.1
+      WRT_PW: password
+      WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
+      WRT_BRANCH: ${{matrix.BRANCH}}
+      WRT_SOURCE: ${{matrix.SOURCE}}
+      WRT_PACKAGE: ${{inputs.PACKAGE}}
+      WRT_TEST: ${{inputs.TEST}}
