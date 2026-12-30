@@ -12,6 +12,7 @@
 | 京东云 雅典娜 RE-CS-02 | ipq6010 | 同上 |
 | Nokia XG-040G-MD/MF、FiberHome HG5585F/HG5580A 等光猫 | Airoha AN7581 / AN7583 | `OpenONU/AN758x` |
 | 天翼 TEWA-1108V | bcmbca（BCM68560_B1） | `crysister/bcm685xx-immortalwrt` |
+| 天翼 TEWA-1108V（Linux 7.4 尝鲜） | bcmbca（BCM68560_B1） | `OpenONU/OpenONU` |
 
 光猫的源码不一样，原因写在下面「光猫」那一节。
 
@@ -29,6 +30,7 @@ Actions → 选 workflow → Run workflow。
 | `QCA-ALL` | 亚瑟、雅典娜（各一个带 WiFi 的配置） |
 | `PON-ALL` | 光猫，默认编 `PON-AN7581` + `PON-AN7583`（各编上游全量设备） |
 | `BCM-ALL` | 天翼 TEWA-1108V（BCM685xx） |
+| `OPENONU-BCM` | 天翼 TEWA-1108V 的 OpenONU 固件（Linux 7.4 Final，手动触发；不挂 Auto-Clean） |
 | `BCM-TOOLS` | 构建 1108V 的 U-Boot（`tewa_1108v_defconfig`）、Rust 免拆机迁移工具（aarch64-musl 静态）和 factory 备份/解包工具（路由器 aarch64-musl + PC Linux / Windows），发 `bcmtools-<日期>` Release |
 | `WRT-TEST` | 单个配置试跑 |
 | `Auto-Clean` | 每天清旧 Release，清完顺带重编一轮 |
@@ -55,6 +57,7 @@ rk-26.11.22     Rockchip（R28S / RT28）
 qca-26.11.22    Qualcommax（亚瑟 / 雅典娜）
 pon-26.11.22    Airoha 光猫
 bcm-26.11.22    BCM685xx（天翼 TEWA-1108V）
+bcm7-26.11.22   OpenONU BCM685xx（Linux 7.4 Final，apk）
 bcmtools-26.11.22  BCM685xx 刷机工具（U-Boot + migration-tools）
 ```
 
@@ -130,6 +133,31 @@ ImmortalWrt 主线 + Linux 6.18，自带 `target/linux/bcmbca`（纯源码 XRDP 
  > （`brcm,bcm96858`，CFE + 19 个 MTD），虽然同属 BCM685xx，U-Boot、迁移工具和固件都不能混用；
  > 更不能误刷 G100P / G7615V2 等其它网关。确认机身标签、原厂 Web 型号和 `/proc/device-tree/compatible`
  > 都对得上 TEWA-1108V / `brcm,bcm96856` 再动手；对不上就停手复核。
+
+## OpenONU BCM685xx（天翼 TEWA-1108V，Linux 7.4 尝鲜）
+
+源码用 [OpenONU/OpenONU](https://github.com/OpenONU/OpenONU) `main`：同样的 BCM685xx 纯源码栈，
+但内核换成了 **Linux 7.4 Final**，发行版是 OpenONU（OpenWrt / **apk** 体系，不是 ImmortalWrt / opkg），
+固件里带 BTF + eBPF 的 DAE / Honk、OpenONU 主题、Tailscale、Samba 4 等上游包。
+
+- **怎么编**：Actions → `OPENONU-BCM` → Run workflow。默认只编 `OPENONU-BCM685XX`（TEWA-1108V 单设备）；
+  `OPENONU-BCM685XX` 配置只固定 target 段，包清单 / 内核 / 驱动全部来自上游 `configs/bcm685xx.config`。
+- **和旧 BCM 构建的区别**：feeds 按上游顺序 `update -a` → `patch-feeds.py --strict` → `update -i` → `install -a`；
+  在 Clone 后额外用 `scripts/build-bcm685xx-companions.sh --mode rust` 编译固定 rev 的 `bcm685xx-factory`
+  （aarch64-musl 静态）并 install 进 `files/usr/sbin`，因为上游把 factory 工具烤进 rootfs 并校验；
+  不跑 `--mode uboot`（U-Boot 仍走 `BCM-TOOLS`，设备已刷）。apt 依赖补了 `dwarves` / `libdw-dev` /
+  `libzstd-dev` / `python3-dev` / `cmake` / `ninja-build` / `xsltproc` / `xz-utils` / `kmod`。
+- **产物 / Release**：`<源码>-<分支>-bcmbca-generic-tianyi_tewa_1108v-squashfs-sysupgrade-sy3tem-<时间>.itb`
+  与同名的 `...-initramfs-recovery-...itb`，发到 **`bcm7-<日期>`** Release，与旧 crysister Linux 6.18 的
+  `bcm-<日期>` 分开，避免同一天混在一起。
+- **门禁**：`Post-Defconfig.sh` 按上游 `assert_cfg` 复核 target、`CONFIG_LINUX_7_4`、独立 initramfs + XZ、
+  `KERNEL_DEBUG_INFO_BTF`、DAE/Honk、nft fullcone/offload/tproxy/queue、BCM6856 SYS/Runner/PON/FXS
+  和 OpenONU 主题 / Samba4；编完 `Verify TEWA-1108V firmware` 再查 `.itb` 机型 / FIT 头，并确认 `.manifest`
+  里 `kernel` 是 7.4、核心包齐全；缺项不发 Release。
+- **从旧固件切过来**：设备当前是 ImmortalWrt（opkg），首次刷 OpenONU（apk）**不要保留配置**
+  （`sysupgrade -n`，或在 U-Boot Web 恢复里刷）；上游 [README](https://github.com/OpenONU/OpenONU)
+  的流程是在 U-Boot Web（`192.168.1.1`）上传 `factory.bin`，再刷 `*-squashfs-sysupgrade.itb`。
+  只适用于 TEWA-1108V / `brcm,bcm96856`，不要刷 Sony NSD-G3000T 或其它 BCM685xx。
 
 ## 登录
 

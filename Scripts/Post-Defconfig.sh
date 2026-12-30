@@ -159,4 +159,85 @@ if [[ "${WRT_CONFIG^^}" == BCM685XX-* ]]; then
 	echo "post-defconfig: TEWA-1108V / Linux $KVER / BCM685xx 栈齐全"
 fi
 
+# ---- OpenONU/OpenONU 天翼 TEWA-1108V（Linux 7.4 Final / apk）-----------------
+# 包清单以上游 configs/bcm685xx.config 为准；这里按上游 build-bcm685xx.yml 的
+# assert_cfg 列表复核 target、7.4 内核、独立 initramfs、BTF 与 DAE/Honk/BCM 栈。
+if [[ "${WRT_CONFIG^^}" == OPENONU-BCM* ]]; then
+	[ -f configs/bcm685xx.config ] || { echo "::error::OpenONU 源码树缺少 configs/bcm685xx.config"; exit 1; }
+
+	if grep -q '^CONFIG_TARGET_MULTI_PROFILE=y$' .config; then
+		echo "::error::OpenONU BCM685xx 配置错误：MULTI_PROFILE 被打开（本次只编 TEWA-1108V）"
+		exit 1
+	fi
+	grep -q '^CONFIG_TARGET_bcmbca=y$' .config && \
+	grep -q '^CONFIG_TARGET_bcmbca_generic=y$' .config && \
+	grep -q '^CONFIG_TARGET_bcmbca_generic_DEVICE_tianyi_tewa_1108v=y$' .config || {
+		echo "::error::OpenONU TEWA-1108V target 未生效（应选中 bcmbca/generic/tianyi_tewa_1108v）"
+		exit 1
+	}
+
+	KVER=$(grep -oP '^KERNEL_PATCHVER:=\K.*' target/linux/bcmbca/Makefile 2>/dev/null | head -1)
+	[ "$KVER" = "7.4" ] || { echo "::error::bcmbca KERNEL_PATCHVER=$KVER，应为 7.4（OpenONU）"; exit 1; }
+
+	missing=""
+	CHECK_SYMS='
+CONFIG_LINUX_7_4
+CONFIG_USES_SEPARATE_INITRAMFS
+CONFIG_TARGET_ROOTFS_INITRAMFS
+CONFIG_TARGET_ROOTFS_INITRAMFS_SEPARATE
+CONFIG_TARGET_INITRAMFS_COMPRESSION_XZ
+CONFIG_KERNEL_DEBUG_INFO_BTF
+CONFIG_PACKAGE_dae
+CONFIG_PACKAGE_honk
+CONFIG_PACKAGE_luci-lib-daeuniverse
+CONFIG_PACKAGE_luci-app-dae
+CONFIG_PACKAGE_luci-app-honk
+CONFIG_PACKAGE_kmod-nft-fullcone
+CONFIG_PACKAGE_kmod-nft-bridge
+CONFIG_PACKAGE_kmod-nft-offload
+CONFIG_PACKAGE_kmod-nft-tproxy
+CONFIG_PACKAGE_kmod-nft-socket
+CONFIG_PACKAGE_kmod-nf-tproxy
+CONFIG_PACKAGE_kmod-nft-queue
+CONFIG_PACKAGE_kmod-nfnetlink-queue
+CONFIG_PACKAGE_kmod-tun
+CONFIG_PACKAGE_tailscale
+CONFIG_PACKAGE_dnsmasq-full
+CONFIG_PACKAGE_kmod-bcm6856-sys
+CONFIG_PACKAGE_kmod-bcm6856-rnr-offload
+CONFIG_PACKAGE_bcm6856-rnr-offload
+CONFIG_PACKAGE_luci-app-bcm6856-rnr
+CONFIG_PACKAGE_kmod-bcm6856-pon
+CONFIG_PACKAGE_bcm6856-pon
+CONFIG_PACKAGE_luci-app-bcm6856-pon
+CONFIG_PACKAGE_kmod-bcm6856-fxs
+CONFIG_PACKAGE_bcm6856-fxs-tools
+CONFIG_PACKAGE_bcm6856-fxs-sip
+CONFIG_PACKAGE_bcm6856-fxs-h248
+CONFIG_PACKAGE_luci-app-bcm6856-fxs
+CONFIG_PACKAGE_bcm685xx-iptv-msd
+CONFIG_PACKAGE_bcm685xx-iptv-m2u-joiner
+CONFIG_PACKAGE_bcm685xx-mwan-tcn
+CONFIG_PACKAGE_bcm685xx-fault-logd
+CONFIG_PACKAGE_luci-lib-bcm685xx-ui
+CONFIG_PACKAGE_luci-app-bcm685xx-oc
+CONFIG_PACKAGE_luci-app-bcm685xx-qos
+CONFIG_PACKAGE_luci-app-bcm685xx-multiwan
+CONFIG_PACKAGE_luci-app-bcm685xx-iptv
+CONFIG_PACKAGE_luci-app-bcm685xx-pon-bridge
+CONFIG_PACKAGE_luci-app-bcm685xx-client-stats
+CONFIG_PACKAGE_luci-app-bcm685xx-status-temp
+CONFIG_PACKAGE_luci-theme-openonu
+CONFIG_PACKAGE_samba4-server
+'
+	for sym in $CHECK_SYMS; do
+		grep -q "^${sym}=y$" .config || missing="$missing ${sym#CONFIG_}"
+	done
+	if [ -n "$missing" ]; then
+		echo "::error::OpenONU BCM685xx defconfig 后缺项:$missing"
+		exit 1
+	fi
+	echo "post-defconfig: OpenONU BCM685xx (TEWA-1108V) / Linux $KVER / DAE+Honk+BCM 栈齐全"
+fi
+
 echo "post-defconfig: done"

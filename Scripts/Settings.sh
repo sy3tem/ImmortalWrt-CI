@@ -11,6 +11,12 @@ AN758X=0
 [[ "${WRT_CONFIG^^}" == PON-* ]] && [ -f ./configs/common.config ] && AN758X=1
 if [ "$AN758X" = 1 ]; then echo "OpenONU/AN758x 树：做 IP / 主题 / rtp2httpd IPTV 定制"; fi
 
+# OpenONU/OpenONU 的 BCM685xx（TEWA-1108V / Linux 7.4 / apk）：与 AN758x 一样以上游
+# configs/ 为准，不改 apk 源、不注入 DHCP 池 / IPv6 relay / IPTV，避免偏离上游。
+OPENONU_BCM=0
+[[ "${WRT_CONFIG^^}" == OPENONU-BCM* ]] && [ -f ./configs/bcm685xx.config ] && OPENONU_BCM=1
+if [ "$OPENONU_BCM" = 1 ]; then echo "OpenONU/OpenONU BCM685xx 树：保留上游 OpenONU 配置与 apk 源"; fi
+
 # ---- default theme + IP + hostname + timezone ----
 sed -i "/attendedsysupgrade/d" $(find ./feeds/luci/collections/ -type f -name "Makefile" 2>/dev/null) 2>/dev/null
 sed -i "s/luci-theme-bootstrap/luci-theme-$WRT_THEME/g" $(find ./feeds/luci/collections/ -type f -name "Makefile" 2>/dev/null) 2>/dev/null
@@ -84,7 +90,7 @@ fi
 # dependency chain: IMAGEOPT -> VERSIONOPT -> VERSION_REPO (all three required,
 # otherwise kconfig silently drops the repo and the source never takes effect).
 # AN758x 保持上游自己的 VERSION_DIST / VERSION_REPO（OpenONU），不指向 immortalwrt 源。
-if [ "$AN758X" != 1 ]; then
+if [ "$AN758X" != 1 ] && [ "$OPENONU_BCM" != 1 ]; then
 echo 'CONFIG_IMAGEOPT=y' >> ./.config
 echo 'CONFIG_VERSIONOPT=y' >> ./.config
 echo 'CONFIG_VERSION_REPO="https://downloads.immortalwrt.org/snapshots"' >> ./.config
@@ -108,7 +114,7 @@ exit 0
 EOF
 chmod +x "$UDIR/00-clean-apk-feeds"
 
-if [ "$AN758X" != 1 ]; then
+if [ "$AN758X" != 1 ] && [ "$OPENONU_BCM" != 1 ]; then
 # ---- DHCP 池：从 .2 开始，依次分配 -----------------------------------------
 # OpenWrt 默认 start=100 / limit=150（.100–.249），用久了地址看着乱。
 # 这里改成 .2 起、放到 .249（limit=248），并按 start 顺序发号。
@@ -192,7 +198,9 @@ fi
 #   zone lives in the shipped /etc/config/firewall (see target-patch/itv/),
 #   uci-defaults + hotplug guarantee route + IGMPv2 at runtime.
 # ==============================================================================
-bash "$GITHUB_WORKSPACE/Scripts/Inject-ITV.sh"
+if [ "$OPENONU_BCM" != 1 ]; then
+	bash "$GITHUB_WORKSPACE/Scripts/Inject-ITV.sh"
+fi
 
 # ==============================================================================
 # rockchip U-Boot 兜底：上游 2026-12-15 合并后 package/boot/uboot-rockchip/Makefile
@@ -236,6 +244,10 @@ pon-*)
 	# OpenONU/AN758x：PON 驱动/用户态/补丁全部由上游负责（package/pon +
 	# scripts/patch-feeds.py），这里只保留 IP / 主题 / 自定义包三项定制。
 	echo "AN758x: PON 栈由上游提供，无额外注入"
+	;;
+openonu-bcm*)
+	# OpenONU/OpenONU BCM685xx（TEWA-1108V）：驱动/用户态/补丁/主题全部由上游提供。
+	echo "OpenONU BCM685xx: Linux 7.4 stack provided by upstream OpenONU/OpenONU"
 	;;
 *1108v*|*bcm685xx*)
 	# 天翼 TEWA-1108V（BCM68560_B1）：target/驱动/包由 crysister/bcm685xx-immortalwrt

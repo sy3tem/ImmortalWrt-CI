@@ -1,0 +1,18 @@
+# OpenONU/OpenONU — 天翼 TEWA-1108V（BCM68560_B1）Linux 7.4 Final 尝鲜构建
+# 源码：OpenONU/OpenONU @ main（target bcmbca/generic，OpenWrt/apk 体系）
+# 产物：...-bcmbca-generic-tianyi_tewa_1108v-squashfs-sysupgrade-sy3tem-<时间>.itb
+#       ...-bcmbca-generic-tianyi_tewa_1108v-initramfs-recovery-sy3tem-<时间>.itb
+#
+# 配置分两层（与 PON / 旧 BCM 相同，以上游为准）：
+#   · 包清单 / Linux 7.4 / BTF+eBPF / DAE+Honk / BCM685xx 驱动 / OpenONU 主题
+#     —— WRT-CORE 在 Custom Settings 里拼入上游 configs/bcm685xx.config
+#   · 本文件只固定 target 段（单机型）
+#
+# ⚠ 只刷 tianyi,tewa-1108v（DT: brcm,bcm96856 / brcm,bcm6856）的 .itb；
+#   同属 BCM685xx 的 Sony NSD-G3000T（BCM68580_B0 / brcm,bcm96858）不能混用。
+#   从 ImmortalWrt（opkg）第一次切到 OpenONU（apk）不要保留配置（sysupgrade -n）。
+
+#--- target ---
+CONFIG_TARGET_bcmbca=y
+CONFIG_TARGET_bcmbca_generic=y
+CONFIG_TARGET_bcmbca_generic_DEVICE_tianyi_tewa_1108v=y

@@ -135,11 +135,15 @@ jobs:
 
           # clang/llvm/lld：给 BPF 工具链用（见 Scripts/Prepare-Build-Host.sh，
           # 复用 runner 的 LLVM，不自己编 llvm-bpf，省 20–40 分钟）
+          # OpenONU BCM685xx（Linux 7.4 + DAE/Honk eBPF）需要 pahole/BTF 与 host 构建工具：
+          # dwarves/libdw-dev/libzstd-dev（pahole/BTF）、python3-dev、cmake、ninja-build、
+          # xsltproc、xz-utils、kmod。
           DEPS="build-essential gcc g++ make gawk gettext git libncurses-dev libssl-dev \
             libgnutls28-dev python3 python3-pyelftools python3-setuptools rsync unzip \
             zlib1g-dev file wget curl subversion flex bison bc cpio time swig libelf-dev \
             liblzma-dev device-tree-compiler u-boot-tools ccache dos2unix libfuse-dev \
             zstd xxd patch diffstat quilt autoconf automake libtool pkg-config \
+            dwarves libdw-dev libzstd-dev python3-dev cmake ninja-build xsltproc xz-utils kmod \
             clang llvm lld"
           EXTRA="python3-distutils libncurses5-dev"
           # libclang-dev 不再安装：它只带 clang C API 头文件，本仓库不编 llvm-bpf
@@ -196,13 +200,19 @@ jobs:
           echo "WRT_USER=${GITHUB_REPOSITORY_OWNER}" >> $GITHUB_ENV
           echo "WRT_TARGET=$(grep -m 1 -oP '^CONFIG_TARGET_\K[\w]+(?=\=y)' ./Config/$WRT_CONFIG.txt)" >> $GITHUB_ENV
           # Release 按平台分开，用它当标签前缀：rockchip→rk、qualcommax→qca、airoha→pon、bcmbca→bcm
-          case "$(grep -m 1 -oP '^CONFIG_TARGET_\K[\w]+(?=\=y)' ./Config/$WRT_CONFIG.txt)" in
-            rockchip)   echo "WRT_FAMILY=rk"  >> $GITHUB_ENV ;;
-            qualcommax) echo "WRT_FAMILY=qca" >> $GITHUB_ENV ;;
-            airoha)     echo "WRT_FAMILY=pon" >> $GITHUB_ENV ;;
-            bcmbca)     echo "WRT_FAMILY=bcm" >> $GITHUB_ENV ;;
-            *)          echo "WRT_FAMILY=other" >> $GITHUB_ENV ;;
-          esac
+          # OpenONU/OpenONU 的 BCM685xx（Linux 7.4 / apk）与旧 crysister（6.18）不同发行版，
+          # 单列 bcm7-<日期>，避免混进 bcm-<日期>。
+          if [[ "${WRT_CONFIG^^}" == OPENONU-BCM* ]]; then
+            echo "WRT_FAMILY=bcm7" >> $GITHUB_ENV
+          else
+            case "$(grep -m 1 -oP '^CONFIG_TARGET_\K[\w]+(?=\=y)' ./Config/$WRT_CONFIG.txt)" in
+              rockchip)   echo "WRT_FAMILY=rk"  >> $GITHUB_ENV ;;
+              qualcommax) echo "WRT_FAMILY=qca" >> $GITHUB_ENV ;;
+              airoha)     echo "WRT_FAMILY=pon" >> $GITHUB_ENV ;;
+              bcmbca)     echo "WRT_FAMILY=bcm" >> $GITHUB_ENV ;;
+              *)          echo "WRT_FAMILY=other" >> $GITHUB_ENV ;;
+            esac
+          fi
           echo "WRT_KVER=none" >> $GITHUB_ENV
           echo "WRT_LIST=none" >> $GITHUB_ENV
 
@@ -262,6 +272,32 @@ jobs:
           exit 0
           EOS
           chmod 755 "$UD/99-fullcone-defaults"
+
+      - name: Build OpenONU BCM685xx companions
+        # OpenONU 固件把 bcm685xx-factory（aarch64-musl 静态）烤进 rootfs：
+        # 上游 build-bcm685xx.yml 用 --mode rust 编译固定 rev 的 factory / migration-tools
+        # 后 install 到 files/usr/sbin。这里只编固件，不跑 --mode uboot（U-Boot 已单独发布）；
+        # 缺成品的 factory 会让上游 rootfs companion 校验失败。
+        if: startsWith(env.WRT_CONFIG, 'OPENONU-BCM')
+        timeout-minutes: 30
+        run: |
+          set -eu
+          if ! command -v rustup >/dev/null 2>&1 || ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup target add aarch64-unknown-linux-musl
+          rustc --version
+          cargo --version
+          cd ./wrt
+          bash ./scripts/build-bcm685xx-companions.sh --mode rust \
+            --out "$GITHUB_WORKSPACE/bcm685xx-companions" \
+            --workdir /tmp/bcm685xx-companions
+          install -Dm0755 \
+            "$GITHUB_WORKSPACE/bcm685xx-companions/bcm685xx-factory-aarch64-static" \
+            ./files/usr/sbin/bcm685xx-factory
+          ls -l ./files/usr/sbin/bcm685xx-factory
 
       - name: Check Scripts
         run: |
@@ -329,12 +365,20 @@ jobs:
             sleep 15
           done
 
+          # OpenONU/OpenONU 上游的顺序是 update -a → patch-feeds --strict → update -i → install -a。
+          # patch-feeds 会改写 feed 并补进新包，必须在 install 前打上。
+          if [[ "${WRT_CONFIG^^}" == OPENONU-BCM* ]] && [ -f ./scripts/patch-feeds.py ]; then
+            python3 ./scripts/patch-feeds.py --strict || {
+              echo "::error::scripts/patch-feeds.py 失败，中止"
+              exit 1
+            }
+            ./scripts/feeds update -i
+          fi
+
           ./scripts/feeds install -a
 
-          # OpenONU/AN758x 上游自带 feeds 兼容补丁（luci fullcone / upnp / sysupgrade /
-          # ttyd / rust LLVM 目标裁剪），必须在 feeds 装完后、defconfig 前执行；
-          # --strict 下锚点对不上会直接失败，避免在缺补丁的树上继续编。
-          if [ -f ./scripts/patch-feeds.py ]; then
+          # 其余 OpenONU/AN758x 树沿用的旧顺序：feeds 装完后打补丁（--strict 锚点对不上直接失败）。
+          if [ -f ./scripts/patch-feeds.py ] && [[ "${WRT_CONFIG^^}" != OPENONU-BCM* ]]; then
             python3 ./scripts/patch-feeds.py --strict || {
               echo "::error::scripts/patch-feeds.py 失败，中止"
               exit 1
@@ -365,6 +409,13 @@ jobs:
             for mk in target/linux/airoha/image/an7581.mk target/linux/airoha/image/an7583.mk; do
               [ -f "$mk" ] && sed -i '/^[[:space:]]*ARTIFACT\//d; /^[[:space:]]*ARTIFACTS[[:space:]]*:=/d' "$mk"
             done
+          elif [[ "${WRT_CONFIG^^}" == OPENONU-BCM* ]]; then
+            # OpenONU/OpenONU 的 BCM685xx（Linux 7.4 Final / apk）：包清单 / 内核 / 驱动 / 主题
+            # 全部以上游 configs/bcm685xx.config 为准；本仓库 Config/OPENONU-BCM685XX.txt 只固定 target 段。
+            [ -f ./configs/bcm685xx.config ] || { echo "::error::OpenONU 源码树缺少 configs/bcm685xx.config"; exit 1; }
+            echo "source: OpenONU/OpenONU — use upstream configs/bcm685xx.config (Linux 7.4)"
+            cat ./configs/bcm685xx.config >> .config
+            cat "$GITHUB_WORKSPACE/Config/$WRT_CONFIG.txt" >> .config
           elif [[ "${WRT_CONFIG^^}" == BCM685XX-* ]]; then
             # crysister/bcm685xx-immortalwrt（天翼 TEWA-1108V）：与 PON 一样，包清单 / 内核 /
             # 驱动 / LuCI 全部以上游 configs/bcm685xx.config 为准；本仓库的
@@ -572,8 +623,9 @@ jobs:
       - name: Verify TEWA-1108V firmware
         # 只发 TEWA-1108V：squashfs-sysupgrade.itb（Web 刷写）和 initramfs-recovery.itb
         # （内存启动 / 救援）都要在，FIT 头必须正确；出现别的机型镜像直接失败，防误刷。
-        # 同时查最终装机清单，确保 BCM685xx 的 SYS / Runner / PON / FXS 栈没被静默丢掉。
-        if: env.WRT_TEST != 'true' && startsWith(env.WRT_CONFIG, 'BCM685XX-')
+        # 同时查最终装机清单，确保 BCM685xx 的 SYS / Runner / PON / FXS 栈没被静默丢掉；
+        # OPENONU-BCM*（OpenONU Linux 7.4）再查内核与 DAE/Honk/Samba 等上游核心包。
+        if: env.WRT_TEST != 'true' && (startsWith(env.WRT_CONFIG, 'BCM685XX-') || startsWith(env.WRT_CONFIG, 'OPENONU-BCM'))
         run: |
           set -eu
           shopt -s nullglob
@@ -602,6 +654,12 @@ jobs:
                        luci-app-bcm6856-fxs luci-app-bcm685xx-qos luci-app-bcm685xx-iptv; do
               grep -qE "^$PKG " "$MAN" || { echo "::error file=$MAN::BCM685xx stack incomplete: missing $PKG"; exit 1; }
             done
+            if [[ "${WRT_CONFIG^^}" == OPENONU-BCM* ]]; then
+              grep -qE '^kernel - 7\.4' "$MAN" || { echo "::error file=$MAN::OpenONU kernel is not 7.4"; exit 1; }
+              for PKG in dae honk luci-app-dae luci-app-honk luci-theme-openonu samba4-server; do
+                grep -qE "^$PKG " "$MAN" || { echo "::error file=$MAN::OpenONU stack incomplete: missing $PKG"; exit 1; }
+              done
+            fi
           done
           echo "OK: TEWA-1108V sysupgrade + initramfs-recovery + BCM685xx stack present"
 

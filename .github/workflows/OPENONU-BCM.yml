@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: MIT
+# OpenONU/OpenONU — 天翼 TEWA-1108V（BCM68560_B1）Linux 7.4 Final 尝鲜构建。
+#
+# Device : 天翼 TEWA-1108V（1×2.5G + 3×1G，无 WiFi，带 FXS 电话口）
+# Source : OpenONU/OpenONU @ main（target/linux/bcmbca，KERNEL_PATCHVER=7.4，OpenWrt/apk）
+# Config : 以上游 configs/bcm685xx.config 为准（WRT-CORE 自动拼入）；
+#          Config/OPENONU-BCM685XX.txt 只固定 target 段。
+# 产物   : ...-bcmbca-generic-tianyi_tewa_1108v-squashfs-sysupgrade-…itb
+#          ...-bcmbca-generic-tianyi_tewa_1108v-initramfs-recovery-…itb
+# Release: bcm7-<日期>（与旧 crysister Linux 6.18 的 bcm-<日期> 分开）
+#
+# 首次从 ImmortalWrt（opkg）切到 OpenONU（apk）不要保留配置（sysupgrade -n）。
+# 只适用于 TEWA-1108V / brcm,bcm96856；不要刷 Sony NSD-G3000T 或其它 BCM685xx。
+
+name: OPENONU-BCM
+
+on:
+  workflow_dispatch:
+    inputs:
+      CONFIGS:
+        description: 'JSON 数组，如 ["OPENONU-BCM685XX"]；留空则编译全部。'
+        required: false
+        type: string
+      PACKAGE:
+        description: '手动调整插件包，多个用换行符隔开。'
+        required: false
+        type: string
+      TEST:
+        description: '仅输出配置文件，不编译固件。'
+        default: 'false'
+        required: false
+        type: boolean
+
+permissions: write-all
+
+jobs:
+  config:
+    name: ${{matrix.CONFIG}}
+    strategy:
+      fail-fast: false
+      matrix:
+        CONFIG: ${{ fromJSON(inputs.CONFIGS || '["OPENONU-BCM685XX"]') }}
+        SOURCE: [OpenONU/OpenONU]
+        BRANCH: [main]
+
+    uses: ./.github/workflows/WRT-CORE.yml
+    with:
+      WRT_CONFIG: ${{matrix.CONFIG}}
+      WRT_THEME: openonu
+      WRT_NAME: OpenONU
+      WRT_SSID: OpenONU
+      WRT_WORD: 12345678
+      WRT_IP: 192.168.1.1
+      WRT_PW: password
+      WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
+      WRT_BRANCH: ${{matrix.BRANCH}}
+      WRT_SOURCE: ${{matrix.SOURCE}}
+      WRT_PACKAGE: ${{inputs.PACKAGE}}
+      WRT_TEST: ${{inputs.TEST}}
