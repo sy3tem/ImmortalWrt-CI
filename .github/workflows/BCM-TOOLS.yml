@@ -28,6 +28,11 @@ on:
         default: 'main'
         required: true
         type: string
+      TOOLS_SOURCE:
+        description: 'bcm685xx-migration-tools 源码仓库（owner/repo；默认上游，可指向带了自定义补丁的 fork）'
+        default: 'crysister/bcm685xx-migration-tools'
+        required: true
+        type: string
       FACTORY_REF:
         description: 'bcm685xx-factory 分支/标签'
         default: 'main'
@@ -43,7 +48,7 @@ permissions: write-all
 
 env:
   UBOOT_REPO: https://github.com/crysister/bcm685xx-uboot.git
-  TOOLS_REPO: https://github.com/crysister/bcm685xx-migration-tools.git
+  TOOLS_REPO: https://github.com/${{ inputs.TOOLS_SOURCE }}.git
   FACTORY_REPO: https://github.com/crysister/bcm685xx-factory.git
   UBOOT_REF: ${{ inputs.UBOOT_REF || 'main' }}
   TOOLS_REF: ${{ inputs.TOOLS_REF || 'main' }}
