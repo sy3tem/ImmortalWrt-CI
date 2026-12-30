@@ -29,7 +29,7 @@ Actions → 选 workflow → Run workflow。
 | `QCA-ALL` | 亚瑟、雅典娜（各一个带 WiFi 的配置） |
 | `PON-ALL` | 光猫，默认编 `PON-AN7581` + `PON-AN7583`（各编上游全量设备） |
 | `BCM-ALL` | 天翼 TEWA-1108V（BCM685xx） |
-| `BCM-TOOLS` | 构建 1108V 的 U-Boot（`tewa_1108v_defconfig`）和 Rust 免拆机迁移工具（aarch64-musl 静态），发 `bcmtools-<日期>` Release |
+| `BCM-TOOLS` | 构建 1108V 的 U-Boot（`tewa_1108v_defconfig`）、Rust 免拆机迁移工具（aarch64-musl 静态）和 factory 备份/解包工具（路由器 aarch64-musl + PC Linux / Windows），发 `bcmtools-<日期>` Release |
 | `WRT-TEST` | 单个配置试跑 |
 | `Auto-Clean` | 每天清旧 Release，清完顺带重编一轮 |
 | `Cache-Clean` | 每周清 ccache |
@@ -111,9 +111,10 @@ ImmortalWrt 主线 + Linux 6.18，自带 `target/linux/bcmbca`（纯源码 XRDP 
 
 **刷机路线（动手前先确认机型）**：
 
-1. **备份**：用 [bcm685xx-factory](https://github.com/crysister/bcm685xx-factory) `backup -o /tmp/factory.bin --raw-dir ... --extract-dir ...`
-   保存 64 KiB `factory` 板级数据（MAC / SN / 光模块校准）；用
-   [bcm685xx-migration-tools](https://github.com/crysister/bcm685xx-migration-tools) 的 Web 向导或 CLI 备份全部 MTD / UBI，并核对 SHA-256。
+1. **备份**：[bcm685xx-migration-tools](https://github.com/crysister/bcm685xx-migration-tools) 的 Web 向导提供全部物理 MTD 分区和 UBI 卷的逐项流式下载（带 SHA-256 校验；`--install` 前也会生成 loader 预刷备份），但 CLI 没有独立的 `backup` 子命令。
+   要单独备份板级数据用 [bcm685xx-factory](https://github.com/crysister/bcm685xx-factory)（`BCM-TOOLS` Release 里有路由器 `aarch64-musl`、PC Linux `x86_64-musl` 和 Windows `x86_64.exe`）：
+   在路由器上跑 `backup -o /tmp/factory.bin --raw-dir ... --extract-dir ...` 保存 64 KiB `factory` 板级数据（MAC / SN / 光模块校准）；PC 版用于离线
+   `build` / `inspect` / `extract` / `unpack-ubifs`，不能对路由器实时 `backup`。备份文件和 SHA-256 都要留档。
 2. **装 U-Boot**：用 `tewa_1108v_defconfig` 编 [bcm685xx-uboot](https://github.com/crysister/bcm685xx-uboot) 2026.07 得到 `u-boot.bin`，
    配套的 [bcm685xx-migration-tools](https://github.com/crysister/bcm685xx-migration-tools)（aarch64-musl 静态）由 `BCM-TOOLS` workflow 构建并发布到
    Release `bcmtools-<日期>`（上游仓库本身不发预编译 Release）。先 `bcm685xx-migration-tools --board tewa-1108v --check`、

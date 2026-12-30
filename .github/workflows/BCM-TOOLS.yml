@@ -5,6 +5,8 @@
 #   - bcm685xx-uboot @ main（tewa_1108v_defconfig）→ u-boot.bin
 #   - bcm685xx-migration-tools @ main → aarch64-unknown-linux-musl 静态二进制
 #     （Web 向导 / CLI / 一键回滚；免拆机迁移工具）
+#   - bcm685xx-factory @ main → 路由器 aarch64-musl / PC Linux x86_64-musl /
+#     PC Windows x86_64 三个二进制（factory 板级数据 / UBI / UBIFS 备份与解包）
 # 发布：Release bcmtools-YY.MM.DD。固件是 bcm-YY.MM.DD，两者前缀不同，
 #       Auto-Clean 按前缀分组，不会互相删掉。
 # 只构建工具，不刷机。刷机前必须确认设备是天翼 TEWA-1108V
@@ -14,6 +16,10 @@
 name: BCM-TOOLS
 
 on:
+  # 仅用于 feat/bcm-tools 分支自测（默认分支不监听 push，手动用 workflow_dispatch）。
+  push:
+    branches:
+      - 'feat/bcm-tools'
   workflow_dispatch:
     inputs:
       UBOOT_REF:
@@ -23,6 +29,11 @@ on:
         type: string
       TOOLS_REF:
         description: 'bcm685xx-migration-tools 分支/标签'
+        default: 'main'
+        required: true
+        type: string
+      FACTORY_REF:
+        description: 'bcm685xx-factory 分支/标签'
         default: 'main'
         required: true
         type: string
@@ -37,8 +48,10 @@ permissions: write-all
 env:
   UBOOT_REPO: https://github.com/crysister/bcm685xx-uboot.git
   TOOLS_REPO: https://github.com/crysister/bcm685xx-migration-tools.git
+  FACTORY_REPO: https://github.com/crysister/bcm685xx-factory.git
   UBOOT_REF: ${{ inputs.UBOOT_REF || 'main' }}
   TOOLS_REF: ${{ inputs.TOOLS_REF || 'main' }}
+  FACTORY_REF: ${{ inputs.FACTORY_REF || 'main' }}
 
 jobs:
   uboot:
@@ -157,10 +170,86 @@ jobs:
           path: out/bcm685xx-migration-tools-*
           retention-days: 30
 
+  factory:
+    name: factory backup tool (aarch64 + x86_64 + windows)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Rust toolchain + targets + mingw
+        run: |
+          set -eu
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64
+
+      - name: Clone factory
+        run: |
+          set -eu
+          git clone --depth 1 --single-branch --branch "$FACTORY_REF" "$FACTORY_REPO" bcm685xx-factory
+          cd bcm685xx-factory
+          echo "FACTORY_HASH=$(git log -1 --pretty=format:'%h')" >> "$GITHUB_ENV"
+
+      - name: Host unit tests
+        run: |
+          set -eu
+          cd bcm685xx-factory
+          cargo test --release --locked
+
+      - name: Build router + PC binaries
+        run: |
+          set -eu
+          cd bcm685xx-factory
+          cargo build --release --locked --target aarch64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          cargo build --release --locked --target x86_64-pc-windows-gnu
+          mkdir -p ../out
+          cp -f target/aarch64-unknown-linux-musl/release/bcm685xx-factory "../out/bcm685xx-factory-${FACTORY_HASH}-aarch64-musl"
+          cp -f target/x86_64-unknown-linux-musl/release/bcm685xx-factory "../out/bcm685xx-factory-${FACTORY_HASH}-x86_64-musl"
+          cp -f target/x86_64-pc-windows-gnu/release/bcm685xx-factory.exe "../out/bcm685xx-factory-${FACTORY_HASH}-windows-x86_64.exe"
+          cd ../out
+          for f in bcm685xx-factory-*; do
+            case "$f" in *.sha256) continue ;; esac
+            sha256sum "$f" > "$f.sha256"
+          done
+          ls -l
+
+      - name: Validate binaries
+        run: |
+          set -eu
+          cd out
+          A="bcm685xx-factory-${FACTORY_HASH}-aarch64-musl"
+          L="bcm685xx-factory-${FACTORY_HASH}-x86_64-musl"
+          W="bcm685xx-factory-${FACTORY_HASH}-windows-x86_64.exe"
+          file "$A" | tee /tmp/fa.txt
+          grep -q 'ELF 64-bit LSB' /tmp/fa.txt; grep -q 'ARM aarch64' /tmp/fa.txt
+          grep -Eq 'statically linked|static-pie linked' /tmp/fa.txt || { echo "::error::$A is not static"; exit 1; }
+          file "$L" | tee /tmp/fl.txt
+          grep -q 'ELF 64-bit LSB' /tmp/fl.txt; grep -q 'x86-64' /tmp/fl.txt
+          grep -Eq 'statically linked|static-pie linked' /tmp/fl.txt || { echo "::error::$L is not static"; exit 1; }
+          file "$W" | tee /tmp/fw.txt
+          grep -q 'PE32+ executable' /tmp/fw.txt; grep -q 'x86-64' /tmp/fw.txt
+          for s in 'backup' 'build' 'dump' 'inspect' 'extract' 'unpack-ubifs'; do
+            for f in "$A" "$L" "$W"; do
+              grep -a -q -- "$s" "$f" || { echo "::error::$f missing string: $s"; exit 1; }
+            done
+          done
+          echo 'OK: factory router / PC linux / PC windows binaries validated'
+
+      - name: Upload factory artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-backup-tools
+          path: out/bcm685xx-factory-*
+          retention-days: 30
+
   publish:
     name: Publish tools release
-    needs: [uboot, migration]
-    if: ${{ inputs.RELEASE == true }}
+    needs: [uboot, migration, factory]
+    if: ${{ github.event_name == 'push' || inputs.RELEASE == true }}
     runs-on: ubuntu-latest
     steps:
       - name: Date
@@ -195,10 +284,17 @@ jobs:
             (web wizard: --listen 0.0.0.0:3333, CLI: --check / --dry-run / --install /
              --uninstall; strict FDT validation; writes loader uEnv PEB 5->2 and
              UBI vols with vol_id >= 20 only).
+          - bcm685xx-factory-<sha>-aarch64-musl : static Rust factory backup tool for the
+            router (one-shot factory.bin + raw loader/bob/data + unpacked blobs).
+          - bcm685xx-factory-<sha>-x86_64-musl and ...-windows-x86_64.exe : PC offline
+            factory.bin build / inspect / extract / raw UBIFS unpack. The PC binaries
+            do NOT support `backup` from the router's live MTD/UBI (Linux router only).
           - *.sha256 : sha256 of each file.
 
           Steps
-          1. Back up all MTD/UBI with the migration tool web wizard (or factory tool).
+          1. Back up: use the migration tool web wizard for a full MTD/UBI download, and/or
+             run the router bcm685xx-factory binary `backup -o /tmp/factory.bin --raw-dir
+             /tmp/raw --extract-dir /tmp/unpacked`. Keep backups off-device.
           2. Install the U-Boot from this release with the migration tool
              (auto-detect must report tewa-1108v; --dry-run first).
           3. Hold Reset while powering on until the 6 LEDs chase, open
@@ -222,6 +318,8 @@ jobs:
             - U-Boot 2026.07：tewa_1108v_defconfig @ `${{ env.UBOOT_HASH }}`
             - migration-tools：aarch64-unknown-linux-musl 静态二进制 @ `${{ env.TOOLS_HASH }}`
               （Web 向导 / CLI / 一键回滚）
+            - factory 备份工具 @ `${{ env.FACTORY_HASH }}`：路由器用 `aarch64-musl`（`backup`），
+              PC 离线解包/合成用 `x86_64-musl` / `windows-x86_64.exe`（`build`/`dump`/`inspect`/`extract`/`unpack-ubifs`）
 
             ⚠ **只用于天翼 TEWA-1108V**（`brcm,bcm96856` / `brcm,bcm6856`）。
             不可用于 Sony NSD-G3000T（BCM68580_B0 / `brcm,bcm96858`）或其它 BCM685xx 网关。
@@ -231,4 +329,5 @@ jobs:
             至 6 灯流水 → `http://192.168.1.1` 上传固件 Release（`bcm-<日期>`）里的
             `...-squashfs-sysupgrade.itb` → 启动第三方系统。回退：Web 切 stock 或 `--uninstall`。
 
-            工具是给路由器（aarch64 Linux）跑的静态二进制，不是 Windows exe。
+            migration-tools 是给路由器（aarch64 Linux）跑的静态二进制，不是 Windows exe；
+            factory 的 Windows/Linux PC 版用于离线解包/合成，不能对路由器实时 `backup`。
