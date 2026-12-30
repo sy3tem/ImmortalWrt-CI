@@ -1,0 +1,232 @@
+# SPDX-License-Identifier: MIT
+# BCM685xx（天翼 TEWA-1108V）刷机工具链构建
+#
+# 产出：
+#   - bcm685xx-uboot @ main（tewa_1108v_defconfig）→ u-boot.bin
+#   - bcm685xx-migration-tools @ main → aarch64-unknown-linux-musl 静态二进制
+#     （Web 向导 / CLI / 一键回滚；免拆机迁移工具）
+# 发布：Release bcmtools-YY.MM.DD。固件是 bcm-YY.MM.DD，两者前缀不同，
+#       Auto-Clean 按前缀分组，不会互相删掉。
+# 只构建工具，不刷机。刷机前必须确认设备是天翼 TEWA-1108V
+# （Broadcom BCM68560_B1 / DT brcm,bcm96856），不可用于 Sony NSD-G3000T
+# （BCM68580_B0 / brcm,bcm96858）。
+
+name: BCM-TOOLS
+
+on:
+  workflow_dispatch:
+    inputs:
+      UBOOT_REF:
+        description: 'bcm685xx-uboot 分支/标签'
+        default: 'main'
+        required: true
+        type: string
+      TOOLS_REF:
+        description: 'bcm685xx-migration-tools 分支/标签'
+        default: 'main'
+        required: true
+        type: string
+      RELEASE:
+        description: '发布到 Release（false 则只留 Actions artifact）'
+        default: 'true'
+        required: true
+        type: boolean
+
+permissions: write-all
+
+env:
+  UBOOT_REPO: https://github.com/crysister/bcm685xx-uboot.git
+  TOOLS_REPO: https://github.com/crysister/bcm685xx-migration-tools.git
+
+jobs:
+  uboot:
+    name: u-boot tewa_1108v
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential gcc-aarch64-linux-gnu bc bison flex device-tree-compiler \
+            libgnutls28-dev libssl-dev libpython3-dev python3 python3-pyelftools \
+            python3-setuptools python3-pkg-resources swig uuid-dev lz4 liblzma-dev zstd
+
+      - name: Clone U-Boot
+        run: |
+          set -eu
+          git clone --depth 1 --single-branch --branch "${{ inputs.UBOOT_REF }}" "$UBOOT_REPO" uboot
+          cd uboot
+          echo "UBOOT_HASH=$(git log -1 --pretty=format:'%h')" >> "$GITHUB_ENV"
+
+      - name: Build tewa_1108v_defconfig
+        run: |
+          set -eu
+          cd uboot
+          make O=build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- tewa_1108v_defconfig
+          make O=build ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)"
+          ls -l build/u-boot.bin
+
+      - name: Validate U-Boot is TEWA-1108V
+        run: |
+          set -eu
+          mkdir -p out
+          python3 - <<'PY'
+          import pathlib, struct
+          f = pathlib.Path('uboot/build/u-boot.bin')
+          b = f.read_bytes()
+          assert 65536 <= len(b) <= 1200000, f"size {len(b)} outside TEWA upload limits (64K..1200000)"
+          w = struct.unpack('<I', b[:4])[0]
+          assert (w & 0xfc000000) == 0x14000000, f"first word {w:#x} is not an ARM64 B instruction"
+          for s in (b'TEWA-1108V / Broadcom BCM68560_B1', b'TEWA-1108V (Broadcom BCM68560_B1)', b'brcm,bcm96856', b'U-Boot '):
+              assert s in b, f"missing identity string {s!r}"
+          print(f"OK: {f} size={len(b)} first_word={w:#x}")
+          PY
+          cp -f uboot/build/u-boot.bin "out/u-boot-tewa_1108v-${UBOOT_HASH}.bin"
+          cd out
+          sha256sum "u-boot-tewa_1108v-${UBOOT_HASH}.bin" > "u-boot-tewa_1108v-${UBOOT_HASH}.bin.sha256"
+
+      - name: Upload U-Boot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uboot-tewa_1108v
+          path: out/u-boot-tewa_1108v-*
+          retention-days: 30
+
+  migration:
+    name: migration-tools aarch64 static
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Rust toolchain + musl target
+        run: |
+          set -eu
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version
+          cargo --version
+          rustup target add aarch64-unknown-linux-musl
+
+      - name: Clone migration-tools
+        run: |
+          set -eu
+          git clone --depth 1 --single-branch --branch "${{ inputs.TOOLS_REF }}" "$TOOLS_REPO" migration-tools
+          cd migration-tools
+          echo "TOOLS_HASH=$(git log -1 --pretty=format:'%h')" >> "$GITHUB_ENV"
+
+      - name: Host unit tests
+        run: |
+          set -eu
+          cd migration-tools
+          cargo test --release --locked
+
+      - name: Build static aarch64 musl binary
+        run: |
+          set -eu
+          cd migration-tools
+          cargo build --release --locked --target aarch64-unknown-linux-musl
+          f=target/aarch64-unknown-linux-musl/release/bcm685xx-migration-tools
+          ls -l "$f"
+          file "$f"
+          mkdir -p ../out
+          cp -f "$f" "../out/bcm685xx-migration-tools-${TOOLS_HASH}-aarch64-musl"
+          cd ../out
+          sha256sum "bcm685xx-migration-tools-${TOOLS_HASH}-aarch64-musl" > "bcm685xx-migration-tools-${TOOLS_HASH}-aarch64-musl.sha256"
+
+      - name: Validate binary (aarch64 static, TEWA-1108V strings)
+        run: |
+          set -eu
+          f="out/bcm685xx-migration-tools-${TOOLS_HASH}-aarch64-musl"
+          file "$f" | tee /tmp/file.txt
+          grep -q 'ELF 64-bit LSB' /tmp/file.txt
+          grep -q 'ARM aarch64' /tmp/file.txt
+          grep -q 'statically linked' /tmp/file.txt || grep -q 'static-pie linked' /tmp/file.txt || {
+            echo "::error::migration-tools binary is not static"; exit 1; }
+          for s in 'tewa-1108v' 'sony-g3000t' 'brcm,bcm96856' 'brcm,bcm96858' '--install' '--uninstall' '--dry-run' '--listen' '--board'; do
+            grep -a -q -- "$s" "$f" || { echo "::error::missing string in binary: $s"; exit 1; }
+          done
+          echo "OK: $f"
+
+      - name: Upload migration-tools artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-tools-aarch64-musl
+          path: out/bcm685xx-migration-tools-*
+          retention-days: 30
+
+  publish:
+    name: Publish tools release
+    needs: [uboot, migration]
+    if: ${{ inputs.RELEASE }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Date
+        run: echo "DATE=$(TZ=UTC-8 date +'%y.%m.%d')" >> "$GITHUB_ENV"
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums + README
+        run: |
+          set -eu
+          cd dist
+          ls -l
+          sha256sum -c ./*.sha256
+          cat > README.txt <<'EOF'
+          BCM685xx (TEWA-1108V) one-click flashing tools
+          =================================================
+          Board: Tianyi TEWA-1108V / Broadcom BCM68560_B1
+          DT compatible: brcm,bcm96856 / brcm,bcm6856 / tianyi,tewa-1108v
+
+          WARNING
+          - Only for TEWA-1108V. Do NOT use on Sony NSD-G3000T (BCM68580_B0 /
+            brcm,bcm96858) or any other BCM685xx / ZTE gateway.
+          - Confirm the exact model and /proc/device-tree/compatible before flashing.
+
+          Files
+          - u-boot-tewa_1108v-<sha>.bin : U-Boot 2026.07 built from tewa_1108v_defconfig
+          - bcm685xx-migration-tools-<sha>-aarch64-musl : static Rust migration tool
+            (web wizard: --listen 0.0.0.0:3333, CLI: --check / --dry-run / --install /
+             --uninstall; strict FDT validation; writes loader uEnv PEB 5->2 and
+             UBI vols with vol_id >= 20 only).
+          - *.sha256 : sha256 of each file.
+
+          Steps
+          1. Back up all MTD/UBI with the migration tool web wizard (or factory tool).
+          2. Install the U-Boot from this release with the migration tool
+             (auto-detect must report tewa-1108v; --dry-run first).
+          3. Hold Reset while powering on until the 6 LEDs chase, open
+             http://192.168.1.1, upload the firmware squashfs-sysupgrade.itb from
+             the bcm-<date> release, then boot third-party system.
+          4. Roll back with the web UI "stock" boot mode or --uninstall.
+
+          The migration tool is a static aarch64 Linux binary for the router
+          (stock Broadcom Linux or ImmortalWrt). It is not a Windows executable.
+          EOF
+
+      - name: Release
+        uses: softprops/action-gh-release@master
+        with:
+          tag_name: bcmtools-${{ env.DATE }}
+          name: BCM685xx 刷机工具（TEWA-1108V）
+          files: dist/*
+          body: |
+            BCM685xx（天翼 TEWA-1108V / BCM68560_B1）刷机工具包。
+
+            - U-Boot 2026.07：tewa_1108v_defconfig @ `${{ env.UBOOT_HASH }}`
+            - migration-tools：aarch64-unknown-linux-musl 静态二进制 @ `${{ env.TOOLS_HASH }}`
+              （Web 向导 / CLI / 一键回滚）
+
+            ⚠ **只用于天翼 TEWA-1108V**（`brcm,bcm96856` / `brcm,bcm6856`）。
+            不可用于 Sony NSD-G3000T（BCM68580_B0 / `brcm,bcm96858`）或其它 BCM685xx 网关。
+            动手前先确认机型。
+
+            顺序：备份全部 MTD/UBI → migration-tools 安装本 Release 的 U-Boot → 上电按住 Reset
+            至 6 灯流水 → `http://192.168.1.1` 上传固件 Release（`bcm-<日期>`）里的
+            `...-squashfs-sysupgrade.itb` → 启动第三方系统。回退：Web 切 stock 或 `--uninstall`。
+
+            工具是给路由器（aarch64 Linux）跑的静态二进制，不是 Windows exe。

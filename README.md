@@ -29,6 +29,7 @@ Actions → 选 workflow → Run workflow。
 | `QCA-ALL` | 亚瑟、雅典娜（各一个带 WiFi 的配置） |
 | `PON-ALL` | 光猫，默认编 `PON-AN7581` + `PON-AN7583`（各编上游全量设备） |
 | `BCM-ALL` | 天翼 TEWA-1108V（BCM685xx） |
+| `BCM-TOOLS` | 构建 1108V 的 U-Boot（`tewa_1108v_defconfig`）和 Rust 免拆机迁移工具（aarch64-musl 静态），发 `bcmtools-<日期>` Release |
 | `WRT-TEST` | 单个配置试跑 |
 | `Auto-Clean` | 每天清旧 Release，清完顺带重编一轮 |
 | `Cache-Clean` | 每周清 ccache |
@@ -54,6 +55,7 @@ rk-26.11.22     Rockchip（R28S / RT28）
 qca-26.11.22    Qualcommax（亚瑟 / 雅典娜）
 pon-26.11.22    Airoha 光猫
 bcm-26.11.22    BCM685xx（天翼 TEWA-1108V）
+bcmtools-26.11.22  BCM685xx 刷机工具（U-Boot + migration-tools）
 ```
 
 同平台同一天多次构建会合并进同一个 Release，不会混到别的平台里。Auto-Clean 每天清理时也是按平台各留最新一个。
@@ -112,8 +114,9 @@ ImmortalWrt 主线 + Linux 6.18，自带 `target/linux/bcmbca`（纯源码 XRDP 
 1. **备份**：用 [bcm685xx-factory](https://github.com/crysister/bcm685xx-factory) `backup -o /tmp/factory.bin --raw-dir ... --extract-dir ...`
    保存 64 KiB `factory` 板级数据（MAC / SN / 光模块校准）；用
    [bcm685xx-migration-tools](https://github.com/crysister/bcm685xx-migration-tools) 的 Web 向导或 CLI 备份全部 MTD / UBI，并核对 SHA-256。
-2. **装 U-Boot**：用 `tewa_1108v_defconfig` 编 [bcm685xx-uboot](https://github.com/crysister/bcm685xx-uboot) 2026.07 得到 `u-boot.bin`
-   （上游仓库目前不发预编译 Release，U-Boot 和 Rust 工具都要自己编）。先 `bcm685xx-migration-tools --board tewa-1108v --check`、
+2. **装 U-Boot**：用 `tewa_1108v_defconfig` 编 [bcm685xx-uboot](https://github.com/crysister/bcm685xx-uboot) 2026.07 得到 `u-boot.bin`，
+   配套的 [bcm685xx-migration-tools](https://github.com/crysister/bcm685xx-migration-tools)（aarch64-musl 静态）由 `BCM-TOOLS` workflow 构建并发布到
+   Release `bcmtools-<日期>`（上游仓库本身不发预编译 Release）。先 `bcm685xx-migration-tools --board tewa-1108v --check`、
    `--dry-run u-boot.bin`，通过后再 `--install u-boot.bin`（或直接跑 `--listen 0.0.0.0:3333` 用 Web 向导）。
    工具自动识别 `loader` + `image`，严格校验 `brcm,bcm96856` FDT，只改 loader uEnv（PEB 5→2）和 `vol_id>=20` 的 UBI 卷，
    不碰原厂卷；回退用 `--uninstall`。
