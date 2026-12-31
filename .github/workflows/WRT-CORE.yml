@@ -456,18 +456,26 @@ jobs:
 
       - name: Download Packages
         if: env.WRT_TEST != 'true'
-        # 同样可能卡在单个源上；正常 2 分钟，给 45 分钟上限
-        timeout-minutes: 45
+        # 正常 PON 约 20 分钟（tools/rust 源码包很大），给 90 分钟上限
+        timeout-minutes: 90
+        env:
+          # scripts/download.pl 会把 CURL_OPTIONS 传给 curl。
+          # 2027-01-01：单个源偶发挂起（如 PON 的 arm-trusted-firmware-airoha
+          # 卡 codeload 20+ 分钟），curl 默认无超时。这里对停滞连接快速判失败
+          # （90 秒低于 1KB/s），单文件再兜底 900 秒上限，交给外层重试换路。
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 90 --max-time 900 --retry 2
         run: |
           cd ./wrt/
           # 2026-12-05：三个 matrix job 同时从 github.com/jow-/lucihttp.git 拉包，
           # 有时两个 job 撞限流直接 404，第三个却成功。串行重试 3 次即可绕过。
           # 2026-12-30：上游单个包源偶发挂起，curl 没有 --max-time，
           # 会直接耗尽 45 分钟 step 超时，导致下面的 3 次重试根本没机会执行。
-          # 给每次 attempt 加独立 10 分钟上限，让重试机制真正生效。
+          # 2027-01-01：10 分钟单次上限比正常下载耗时还短（PON 正常 ~20 分钟，
+          # 单是 tools/rust 就可能 5+ 分钟），每次都被误杀；改为 25 分钟，
+          # 并靠上面 CURL_OPTIONS 的停滞检测处理真正的挂起。
           for attempt in 1 2 3; do
             echo "===== make download (attempt $attempt) ====="
-            if timeout -k 10 600 make download -j$(nproc); then
+            if timeout -k 10 1500 make download -j$(nproc); then
               exit 0
             fi
             echo "::warning::make download attempt $attempt failed; retrying after 30s"
