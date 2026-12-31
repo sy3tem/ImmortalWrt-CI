@@ -462,9 +462,12 @@ jobs:
           cd ./wrt/
           # 2026-12-05：三个 matrix job 同时从 github.com/jow-/lucihttp.git 拉包，
           # 有时两个 job 撞限流直接 404，第三个却成功。串行重试 3 次即可绕过。
+          # 2026-12-30：上游单个包源偶发挂起，curl 没有 --max-time，
+          # 会直接耗尽 45 分钟 step 超时，导致下面的 3 次重试根本没机会执行。
+          # 给每次 attempt 加独立 10 分钟上限，让重试机制真正生效。
           for attempt in 1 2 3; do
             echo "===== make download (attempt $attempt) ====="
-            if make download -j$(nproc); then
+            if timeout -k 10 600 make download -j$(nproc); then
               exit 0
             fi
             echo "::warning::make download attempt $attempt failed; retrying after 30s"
