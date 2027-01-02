@@ -456,14 +456,16 @@ jobs:
 
       - name: Download Packages
         if: env.WRT_TEST != 'true'
-        # 正常 PON 约 20 分钟（tools/rust 源码包很大），给 90 分钟上限
-        timeout-minutes: 90
+        # 正常下载 20–40 分钟（tools/rust、linux-firmware 很重），给 150 分钟上限
+        timeout-minutes: 150
         env:
           # scripts/download.pl 会把 CURL_OPTIONS 传给 curl。
           # 2027-01-01：单个源偶发挂起（如 PON 的 arm-trusted-firmware-airoha
           # 卡 codeload 20+ 分钟），curl 默认无超时。这里对停滞连接快速判失败
-          # （90 秒低于 1KB/s），单文件再兜底 900 秒上限，交给外层重试换路。
-          CURL_OPTIONS: --speed-limit 1024 --speed-time 90 --max-time 900 --retry 2
+          # （45 秒低于 1KB/s），单文件再兜底 720 秒上限，交给外层重试换路。
+          # 2027-01-02：stall 90s/max 900s 太宽，单文件最坏要 900×3=45 分钟才
+          # 放弃，一个挂死的源就能吃掉整次尝试；收紧到 45s/720s。
+          CURL_OPTIONS: --speed-limit 1024 --speed-time 45 --retry 2 --retry-delay 5 --max-time 720
         run: |
           cd ./wrt/
           # 2026-12-05：三个 matrix job 同时从 github.com/jow-/lucihttp.git 拉包，
@@ -473,12 +475,23 @@ jobs:
           # 2027-01-01：10 分钟单次上限比正常下载耗时还短（PON 正常 ~20 分钟，
           # 单是 tools/rust 就可能 5+ 分钟），每次都被误杀；改为 25 分钟，
           # 并靠上面 CURL_OPTIONS 的停滞检测处理真正的挂起。
+          # 2027-01-02：01-02 的 PON-AN7581 与 RK/RT28 双双在 Download Packages
+          # 连挂 3 次（每次 25 分钟被杀，overall 失败）：一次网络慢就把整批预算
+          # 吃光，3 次重试全是「从头再等 25 分钟」，等于没重试。改为单次 40 分钟，
+          # step 上限 150 分钟（3×40 + 重试间隔），并在每次失败时把 dl/ 里最近
+          # 落盘的文件和未完成的 .dl 打出来，便于定位卡在哪个包。
           for attempt in 1 2 3; do
             echo "===== make download (attempt $attempt) ====="
-            if timeout -k 10 1500 make download -j$(nproc); then
+            if timeout -k 10 2400 make download -j$(nproc); then
               exit 0
             fi
             echo "::warning::make download attempt $attempt failed; retrying after 30s"
+            echo "--- recent files in dl/ ---"
+            ls -lt dl/ 2>/dev/null | head -n 15 || true
+            echo "--- unfinished .dl ---"
+            ls -l dl/*.dl 2>/dev/null || true
+            # 被 timeout 杀掉的下载会留下半截 .dl，清掉免得下一轮从残骸续写
+            find dl -maxdepth 1 -name '*.dl' -delete 2>/dev/null || true
             sleep 30
           done
           echo "::error::make download failed after 3 attempts"
